@@ -161,7 +161,9 @@ describe('the floating player (the approved sketch + the Owner: stop any time, b
     const css = fs.readFileSync(path.join(here, 'components/helpVideo.css'), 'utf8');
     expect(css).toMatch(/\.hv-root \{[^}]*z-index: 10050/);
     expect(css).toMatch(/\.hv-desk \.hv-panel \{[^}]*inset-inline-end: 24px; bottom: 84px; width: 340px/);
-    expect(css).toMatch(/\.hv-phone \.hv-panel \{[^}]*height: 75vh/);
+    // Owner console 2026-11-28: the phone video 20% larger - the sheet calc(90vh - 54px) instead of 75vh (tablet unchanged)
+    expect(css).toMatch(/\.hv-phone \.hv-panel \{[^}]*height: calc\(90vh - 54px\)/);
+    expect(css).toMatch(/\.hv-tab \.hv-panel \{[^}]*height: 75vh/);
     expect(css).toMatch(/\.hv-phone \.hv-mini \{[^}]*bottom: 72px/);
   });
 });
