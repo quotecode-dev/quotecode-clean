@@ -133,7 +133,8 @@ describe('Owner 2026-10-15 (David): the price step points to the item, the disco
     render(<Stateful />);
     // 2026-11-13 (the 13/11 demo): the add form is open at the whole-quote level - its price field says what it is
     const form = screen.getAllByTestId('qt-form')[0];
-    expect(screen.queryByTestId('qt-form-to')).toBeNull(); expect(screen.getByTestId('qt-eq').textContent).toBe('מה להוסיף?+ חלק: קומה, דירה, חדר');
+    // Owner console 2026-11-28 (typed): "מאשר שינוי ב-L-09: עדכון בדיקת השמירה של השורה מה להוסיף כך שתכלול את הקישור צפו בהדגמה, בלי שינוי בהתנהגות"
+    expect(screen.queryByTestId('qt-form-to')).toBeNull(); expect(screen.getByTestId('qt-eq').textContent).toBe('מה להוסיף?+ חלק: קומה, דירה, חדרצפו בהדגמה');
     expect(form.textContent).toContain('מחיר ליחידה');
     // 2026-11-15 (the approved demo): "פרטים נוספים להצעה (לא חובה)" -> "הנחה" opens the discount page
     fireEvent.click(screen.getByTestId('sq-more-details-toggle'));

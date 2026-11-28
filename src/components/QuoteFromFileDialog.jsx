@@ -194,7 +194,7 @@ export default function QuoteFromFileDialog({ isOpen, isHebrew, sym, formatMoney
       style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '16px', boxSizing: 'border-box', outline: 'none' }}
       onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
       <div style={{ background: NEON.bgCard, borderRadius: '16px', width: '100%', maxWidth: '680px', maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 20px 60px -15px rgba(0,0,0,0.4)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-        <AiModalHeader className="pf-modal-head--bar pf-modal-head--ai" title={t.title} onClose={close} closeLabel={t.cancel} closeContent={<X size={20} />} isHebrew={isHebrew} testId="quote-from-file" aiHelp="link" />
+        <AiModalHeader className="pf-modal-head--bar pf-modal-head--ai" title={t.title} onClose={close} closeLabel={t.cancel} closeContent={<X size={20} />} isHebrew={isHebrew} testId="quote-from-file" aiHelp="link" demo="file" />
         <div style={{ padding: '16px 18px 18px', display: 'flex', flexDirection: 'column', gap: '12px', textAlign: isHebrew ? 'right' : 'left' }}>
           {phase !== 'review' ? (
             <>
