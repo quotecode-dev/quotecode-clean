@@ -267,6 +267,10 @@
     "interactive": 1,
     "markers": 1
   },
+  "src/components/HelpVideoPlayer.jsx": {
+    "interactive": 12,
+    "markers": 13
+  },
   "src/components/InstallAppSheet.jsx": {
     "interactive": 1,
     "markers": 1
@@ -385,7 +389,7 @@
   },
   "src/components/QuotesTab.jsx": {
     "interactive": 28,
-    "markers": 43
+    "markers": 44
   },
   "src/components/RemindersFirstSetupNotice.jsx": {
     "interactive": 1,
@@ -1160,6 +1164,10 @@
     "markers": 0
   },
   "src/utils/guidedIntentReplies.js": {
+    "interactive": 0,
+    "markers": 0
+  },
+  "src/utils/helpVideoEvents.js": {
     "interactive": 0,
     "markers": 0
   },

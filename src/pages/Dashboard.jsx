@@ -107,6 +107,7 @@ import PaymentFrame from '../components/PaymentFrame';
 import { framedPaymentUrl, PAYMENT_FRAME_RETURN, PAYMENT_FRAME_CLOSED } from '../shared/paymentFrameReturn';
 import { resolveEditorAttachmentOpen } from '../utils/attachmentCompatPath';
 import QuotesTab from '../components/QuotesTab';
+import HelpVideoHost from '../components/HelpVideoPlayer';
 import NewQuoteMenu from '../components/NewQuoteMenu';
 import QuoteSavedScreen from '../components/QuoteSavedScreen';
 import { SketchIcon } from '../components/SketchIcons';
@@ -8590,6 +8591,8 @@ ${isHebrew ? 'לשלוח את ההצעה שוב בכל זאת?' : 'Send the quot
         <DailyTipCard tip={dailyTip} isHebrew={isHebrew} onAction={() => runDailyTip(dailyTip)} onDismiss={() => setDailyTip(null)} onTurnOff={turnDailyTipsOff} />
       )}
       {installSheet && <InstallAppSheet steps={installSheet} isHebrew={isHebrew} onClose={() => setInstallSheet(null)} />}
+      {/* Owner console 2026-11-27 (help videos): the one floating demo player - opened by a "watch a demo" link */}
+      <HelpVideoHost isHebrew={isHebrew} />
       {customerTwin && (() => {
         // the product's market rule (CT-06): Local / LCL / IL / Israel = IL, any other stored country = International
         const twinMarket = isLocalIsraeliBusiness || /^(il|israel)$/i.test(String(bizCountry || '').trim()) ? 'IL' : (String(bizCountry || '').trim() ? 'INTERNATIONAL' : null);

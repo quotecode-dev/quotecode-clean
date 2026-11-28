@@ -214,7 +214,9 @@ describe('the sections (no "Structure" choice - the simplify sketch 22/11)', () 
     render(<Harness initialItems={[row('א')]} />);
     expect(screen.queryByTestId('qt-structure')).toBeNull();
     expect(screen.queryByTestId('qt-form-to')).toBeNull();
-    expect(screen.getByTestId('qt-eq').textContent).toBe('מה להוסיף?+ חלק: קומה, דירה, חדר');
+    // Owner console 2026-11-27 (help videos, "ובעורך ההצעה ליד הכפתור חלק קומה דירה חדר"): the demo link follows the sections button
+    expect(screen.getByTestId('qt-eq').textContent).toBe('מה להוסיף?+ חלק: קומה, דירה, חדרצפו בהדגמה');
+    expect(screen.getByTestId('qt-demo').textContent).toBe('צפו בהדגמה');
     expect(screen.queryByTestId('qt-eq-path')).toBeNull();
     expect(rowNames()).toEqual(['א']);
   });
@@ -368,7 +370,7 @@ describe('the "?" of the columns and English', () => {
     render(<Harness isHebrew={false} />);
     expect(screen.getByTestId('qt-editor').getAttribute('dir')).toBe('ltr');
     expect(screen.queryByTestId('qt-structure')).toBeNull();
-    expect(screen.getByTestId('qt-eq').textContent).toBe('What to add?+ Section: floor, apartment, room');
+    expect(screen.getByTestId('qt-eq').textContent).toBe('What to add?+ Section: floor, apartment, roomWatch a demo');
     expect(screen.getByTestId('qt-line-sum').textContent).toBe('Not priced yet');
     fireEvent.click(screen.getByTestId('qt-add-first'));
     expect(screen.getByTestId('qt-wizard').getAttribute('aria-label')).toBe('Which section do you add?');

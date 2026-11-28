@@ -1,0 +1,65 @@
+/* In-app help videos (3צא) - the floating player and the "watch a demo" link, as in the Owner-approved sketch (27/11/2026).
+   Computer: a window of 340px in the inline-end corner, 84px above the bottom (clear of the editor's save bar), over every dialog (10000).
+   Phone: a sheet of 75% of the screen; minimised: a bar 72px above the bottom (clear of the save bar / the bottom row).
+   641-1399px: the sheet, centred (max 520px) - the corner window would cover the open window there; minimised: the corner bar. */
+.hv-link { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid #b6dcd8;
+  background: #f0f9f8; color: #0F6672; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; flex: none; }
+.hv-link:hover { background: #e2f3f1; }
+/* its video is open or minimised (the approved sketch): filled */
+.hv-link.is-on, .hv-link.is-on:hover { background: #0F6672; border-color: #0F6672; color: #fff; }
+.hv-link:focus-visible { outline: 3px solid #102444; outline-offset: 2px; }
+.hv-link svg { flex: none; }
+.hv-link--menu { height: 40px; width: 100%; border: none; border-radius: 8px; background: none; padding: 0 12px; gap: 12px; font-size: 15px; justify-content: flex-start; }
+.hv-link--menu:hover { background: #f0f9f8; }
+
+.hv-root { position: fixed; z-index: 10050; inset: auto; font-family: inherit; line-height: normal; /* the sketch's line spacing (the app's is taller) */ }
+.hv-dim { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); }
+.hv-panel { position: fixed; background: #fff; box-shadow: 0 18px 40px -10px rgba(15, 23, 42, 0.45); overflow: hidden; display: flex; flex-direction: column; }
+.hv-desk .hv-panel { inset-inline-end: 24px; bottom: 84px; width: 340px; height: min(600px, calc(100vh - 108px)); border-radius: 16px; }
+.hv-phone .hv-panel { left: 0; right: 0; bottom: 0; height: 75vh; border-radius: 18px 18px 0 0; }
+/* tablet / narrow computer (641-1399px): the same sheet, centred and at most 520px wide */
+.hv-tab .hv-panel { left: 50%; transform: translateX(-50%); width: min(520px, 100vw); bottom: 0; height: 75vh; border-radius: 18px 18px 0 0; }
+.hv-handle { background: #102444; padding-top: 8px; }
+.hv-handle::after { content: ''; display: block; width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.5); margin: 0 auto 2px; }
+.hv-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #102444; color: #fff; }
+.hv-head-ic { color: #5eead4; flex: none; }
+.hv-title { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-hbtn { width: 32px; height: 32px; border-radius: 8px; border: none; display: inline-flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: #fff; cursor: pointer; flex: none; }
+.hv-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: #0b1324; }
+.hv-frame { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.hv-video { max-width: 100%; max-height: 100%; height: 100%; border-radius: 10px; background: #000; display: block; }
+.hv-sub { flex: none; background: #000; color: #fff; font-size: 14px; font-weight: 600; line-height: 1.45; text-align: center; padding: 8px 14px; }
+.hv-seek { display: flex; align-items: center; gap: 10px; padding: 10px 12px 4px; background: #0b1324; }
+.hv-bar { flex: 1 1 auto; display: flex; gap: 3px; }
+.hv-seg { flex: 1 1 0; height: 14px; padding: 4.5px 0; border: none; background: none; cursor: pointer; display: flex; }
+.hv-seg i { display: block; height: 5px; border-radius: 3px; background: #2dd4bf; box-shadow: none; }
+.hv-seg { background-image: linear-gradient(#334155, #334155); background-repeat: no-repeat; background-size: 100% 5px; background-position: center; border-radius: 3px; }
+.hv-time { color: #cbd5e1; font-size: 12px; flex: none; }
+.hv-ctl { display: flex; align-items: center; gap: 6px; padding: 4px 10px 10px; background: #0b1324; color: #e2e8f0; }
+.hv-cb { min-width: 40px; height: 40px; border-radius: 10px; border: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; background: rgba(255, 255, 255, 0.08); color: inherit; padding: 0 6px; cursor: pointer; font: inherit; }
+.hv-cb b { font-size: 12px; font-weight: 800; }
+.hv-big { width: 48px; height: 48px; border-radius: 50%; background: #0F6672; color: #fff; }
+.hv-cc { font-size: 12px; font-weight: 800; letter-spacing: 0.5px; }
+.hv-cc[aria-pressed="false"] { opacity: 0.55; }
+.hv-sp { flex: 1 1 auto; }
+.hv-chap { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 2px; background: #fff; }
+.hv-chap-n { font-size: 12px; color: #64748b; font-weight: 600; }
+.hv-chap-name { font-size: 14px; color: #1e293b; font-weight: 700; }
+.hv-cb:focus-visible, .hv-hbtn:focus-visible, .hv-mb:focus-visible, .hv-seg:focus-visible { outline: 3px solid #5eead4; outline-offset: 2px; }
+
+.hv-mini { display: none; position: fixed; overflow: hidden; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 10px 26px -8px rgba(15, 23, 42, 0.4); align-items: center; gap: 10px; padding: 8px 10px; }
+.hv-desk .hv-mini { inset-inline-end: 24px; bottom: 84px; width: 380px; }
+.hv-phone .hv-mini { left: 8px; right: 8px; bottom: 72px; }
+.hv-tab .hv-mini { inset-inline-end: 24px; bottom: 84px; width: 380px; }
+.hv-is-mini .hv-panel, .hv-is-mini .hv-dim { display: none; }
+.hv-is-mini .hv-mini { display: flex; }
+.hv-thumb { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #0b1324; color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+/* the current frame of the video, faded, with the play mark on it (the approved sketch) */
+.hv-thumb-frame { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.7; }
+.hv-thumb-ic { position: relative; display: inline-flex; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.hv-mtxt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.hv-mt1 { font-size: 13px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-mt2 { font-size: 12px; color: #64748b; }
+.hv-mb { width: 36px; height: 36px; border-radius: 10px; border: 1px solid #e2e8f0; background: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #102444; cursor: pointer; }
+.hv-mb--play { background: #102444; color: #fff; border-color: #102444; }
+.hv-mprog { position: absolute; bottom: 0; inset-inline-start: 0; height: 3px; background: #2dd4bf; }

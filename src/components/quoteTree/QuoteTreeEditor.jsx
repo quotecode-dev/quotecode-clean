@@ -23,6 +23,7 @@ import './quoteTree.css';
 import { buildQuoteItemFromEntry, rowEntry, isCountedMethod } from '../../utils/quoteItemEntry';
 import { askConfirm } from '../AppDialog';
 import EllipsisText from '../EllipsisText';
+import { HelpVideoLink } from '../HelpVideoPlayer';
 import { groupWord } from '../../utils/quoteGroups';
 import { isUntouchedPlaceholderItem } from '../../utils/structuredQuoteItemPersistence';
 import { parseQuantityInput, parsePriceInput } from '../../utils/itemPrice';
@@ -594,6 +595,9 @@ export default function QuoteTreeEditor({
                 onClick={() => openAdd(sec ? liveTarget : null, 'eq')}>{sec ? <EllipsisText text={t.secInside(secName)} /> : (simple ? t.secSimple : t.newSec)}</button>
             </span>
           )}
+          {/* Owner console 2026-11-27 (help videos, typed approval incl. "ובעורך ההצעה ליד הכפתור חלק קומה דירה חדר" and "הבדל מאושר מסקיצת הפישוט"):
+              the build-a-quote demo next to the sections button (the row wraps when it is narrow) */}
+          <HelpVideoLink id="build" isHebrew={isHebrew} testId="qt-demo" />
         </div>
       </div>
     );

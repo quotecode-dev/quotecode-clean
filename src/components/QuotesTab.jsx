@@ -18,12 +18,13 @@ import { formatShortDate } from '../utils/shortDate';
 import { relativeQuoteDay, displayQuoteNumber, getQuoteViewLink, quotePartyLabel } from '../utils/quoteListRows';
 import { sortQuotes, normalizeSortField, firstItemDescription } from '../utils/quoteListSort';
 import NewQuoteMenu from './NewQuoteMenu';
-import { User, Eye, Mail, MessageCircle, ChevronDown, FileText, Filter, Search, ClipboardList, Clock, Send } from 'lucide-react';
+import { User, Eye, Mail, MessageCircle, ChevronDown, FileText, Filter, Search, ClipboardList, Clock, Send, CirclePlay } from 'lucide-react';
 import CustomerTwinIcon from './CustomerTwinIcon';
 import TekangoAiIcon from './TekangoAiIcon';
 import { SketchIcon } from './SketchIcons';
 import PaidMarkIcon from './PaidMarkIcon';
 import { nextSteps, NEXT_STEP_COPY } from '../utils/nextStep';
+import { openHelpVideo } from '../utils/helpVideoEvents';
 import { listTasks, TASKS_CHANGED_EVENT } from '../utils/tasksClient';
 import { taskMarket, marketToday, marketClock } from '../utils/manualTasks';
 import { isQuoteAcceptanceExpired, isOpenQuoteExpired, marketCalendarDate } from '../utils/quoteValidity';
@@ -99,11 +100,11 @@ const MOBILE_QUOTES_PER_PAGE = 20; // Owner 2026-10-18: "בנייד שזה יה�
 
 // PRODUCT_TRUTH_CAPABILITY: quote_history
 // one item of the open row's "שליחה ▾" / "⋯" menu (the action is the caller's, marked where the item is used)
-function RowMenuItem({ close, icon, label, onClick, disabled = false, title, danger = false, testId, why = null }) {
+function RowMenuItem({ close, icon, label, onClick, disabled = false, title, danger = false, testId, why = null, accent = false }) {
   return (
     <>
       {/* PRODUCT_TRUTH_DECORATIVE: the item element of a row menu - it closes the menu and runs the action passed in (each use carries its own marker) */}
-      <button type="button" role="menuitem" className={danger ? 'qrow-menu-del' : undefined} disabled={disabled} title={title} data-testid={testId}
+      <button type="button" role="menuitem" className={danger ? 'qrow-menu-del' : accent ? 'qrow-menu-demo' : undefined} disabled={disabled} title={title} data-testid={testId}
         onClick={() => { close(); onClick(); }}>{icon}<span>{label}</span>{why && <span className="qrow-menu-why">{why}</span>}</button>
     </>
   );
@@ -784,6 +785,12 @@ export default function QuotesTab({
             <RowMenuItem close={closeRowMenu} icon={<svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1" /><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /></svg>} label={isHebrew ? 'העתקה' : 'Copy'} testId="quote-copy-message"
               onClick={() => handleProtectedAction(quote.id, 'whatsapp', () => copyQuoteMessage(quote))} />
           )}
+          {/* Owner console 2026-11-27 (help videos, typed approval incl. "שורה אחרונה בתפריט השליחה" and "שינוי ב-L-13"): the last row, after a line -
+              the send-and-sign demo in the floating player; sending itself (and the Sent mark of L-13) is unchanged */}
+          <hr />
+          {/* PRODUCT_TRUTH_DECORATIVE: opens the send-and-sign help video (a floating player); nothing is sent and the quote does not change */}
+          <RowMenuItem close={closeRowMenu} accent icon={<CirclePlay size={17} strokeWidth={2} aria-hidden="true" />} label={isHebrew ? 'צפו בהדגמה' : 'Watch a demo'} testId="quote-send-demo"
+            onClick={() => openHelpVideo('send')} />
         </>) : (<>
           {typeof onAiEdit === 'function' && (
             // PRODUCT_TRUTH_DECORATIVE: opens this quote for editing and the AI dialog; nothing in the quote changes until the user applies a drafted line
