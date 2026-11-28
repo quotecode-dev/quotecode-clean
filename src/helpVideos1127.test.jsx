@@ -126,6 +126,30 @@ describe('the floating player (the approved sketch + the Owner: stop any time, b
     fireEvent.click(screen.getByTestId('help-video-sound'));
     expect(screen.getByTestId('help-video-sound').getAttribute('aria-pressed')).toBe('true');
   });
+  it('Owner 2026-11-28: on a phone the player is compact - the step under the title, the time in the one row of controls, no step strip', () => {
+    phone(true);
+    render(<HelpVideoHost isHebrew />);
+    act(() => openHelpVideo('build'));
+    const p = screen.getByTestId('help-video-player');
+    const head = p.querySelector('.hv-head');
+    expect(head.querySelector('.hv-t1').textContent).toBe('הדגמה: בניית הצעה בעצמכם');
+    expect(head.contains(screen.getByTestId('help-video-step'))).toBe(true);
+    expect(screen.getByTestId('help-video-step').textContent).toMatch(/^שלב 1 מתוך 4 · /);
+    expect(p.querySelector('.hv-chap')).toBeNull();
+    expect(p.querySelector('.hv-seek .hv-time')).toBeNull();
+    const row = p.querySelector('.hv-ctl');
+    expect(row.contains(screen.getByTestId('help-video-time'))).toBe(true);
+    expect([...row.children].map((c) => c.getAttribute('data-testid') || c.className)).toEqual(['help-video-back', 'help-video-play', 'help-video-forward', 'help-video-time', 'hv-sp', 'help-video-sound', 'help-video-cc']);
+    const css = fs.readFileSync(path.join(here, 'components/helpVideo.css'), 'utf8');
+    expect(css).toMatch(/\.hv-phone \.hv-ctl \{[^}]*padding: 2px 8px 4px/);
+    expect(css).toMatch(/\.hv-phone \.hv-handle \{[^}]*position: absolute/);
+    cleanup();
+    phone(false, true); // the tablet keeps the sketch layout: step strip, time in the seek row
+    render(<HelpVideoHost isHebrew />);
+    act(() => openHelpVideo('build'));
+    expect(screen.getByTestId('help-video-player').querySelector('.hv-chap')).not.toBeNull();
+    expect(screen.getByTestId('help-video-player').querySelector('.hv-seek .hv-time')).not.toBeNull();
+  });
   it('a tablet / narrow computer gets the centred sheet (the corner window would cover the open window)', () => {
     phone(false, true);
     render(<HelpVideoHost isHebrew={false} />);

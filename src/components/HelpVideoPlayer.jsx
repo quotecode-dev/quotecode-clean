@@ -58,6 +58,9 @@ export function HelpVideoPlayer({ id, isHebrew, onClose, wake = 0 }) {
   const v = helpVideo(id, isHebrew);
   const t = T(isHebrew);
   const mode = useLayout(); const phone = mode !== 'desk'; // phone + tablet: the sheet
+  // Owner console 2026-11-28, typed: "מאשר לצמצם את הנגן בטלפון ולהגדיל את תמונת המסך: השלב עובר מתחת לכותרת, פס ההתקדמות הזמן והכפתורים בשורה
+  // אחת נמוכה, הכותרת והשוליים נמוכים יותר, כולל הבדל מהסקיצה, ושחרור עד הלייב" - on a phone only (tablet / computer as in the sketch)
+  const compact = mode === 'phone';
   const ref = useRef(null);
   const thumbRef = useRef(null);
   const [mini, setMini] = useState(false);
@@ -105,7 +108,9 @@ export function HelpVideoPlayer({ id, isHebrew, onClose, wake = 0 }) {
         {phone && <div className="hv-handle" aria-hidden="true" />}
         <div className="hv-head">
           {!phone && <CirclePlay size={18} strokeWidth={2} className="hv-head-ic" aria-hidden="true" />}
-          <div className="hv-title">{t.demo}: {v.title}</div>
+          {compact ? (
+            <div className="hv-title"><span className="hv-t1">{t.demo}: {v.title}</span><span className="hv-t-step" data-testid="help-video-step">{t.step(now + 1, chapters.length)} · {chapters[now] ? chapters[now].name : ''}</span></div>
+          ) : <div className="hv-title">{t.demo}: {v.title}</div>}
           {/* PRODUCT_TRUTH_DECORATIVE: minimises the help video to a bar (it keeps playing / its place) */}
           <button type="button" className="hv-hbtn" aria-label={t.minimize} data-testid="help-video-minimize" onClick={() => setMini(true)}>{phone ? <ChevronDown size={18} /> : <Minus size={18} />}</button>
           {/* PRODUCT_TRUTH_DECORATIVE: closes the help video */}
@@ -124,7 +129,7 @@ export function HelpVideoPlayer({ id, isHebrew, onClose, wake = 0 }) {
               </button>
             ))}
           </div>
-          <span className="hv-time" dir="ltr">{clock(time)} / {clock(duration)}</span>
+          {!compact && <span className="hv-time" dir="ltr">{clock(time)} / {clock(duration)}</span>}
         </div>
         <div className="hv-ctl">
           {/* PRODUCT_TRUTH_DECORATIVE: help video - 10 seconds back */}
@@ -133,13 +138,14 @@ export function HelpVideoPlayer({ id, isHebrew, onClose, wake = 0 }) {
           <button type="button" className="hv-cb hv-big" aria-label={playing ? t.pause : t.play} data-testid="help-video-play" onClick={toggle}>{playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}</button>
           {/* PRODUCT_TRUTH_DECORATIVE: help video - 10 seconds forward */}
           <button type="button" className="hv-cb" aria-label={t.fwd} data-testid="help-video-forward" onClick={() => seek(time + 10)}><b>10</b>{isHebrew ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}</button>
+          {compact && <span className="hv-time hv-time-row" dir="ltr" data-testid="help-video-time">{clock(time)} / {clock(duration)}</span>}
           <span className="hv-sp" />
           {/* PRODUCT_TRUTH_DECORATIVE: help video - sound on / off */}
           <button type="button" className="hv-cb" aria-label={muted ? t.unmute : t.mute} aria-pressed={muted} data-testid="help-video-sound" onClick={() => setMuted((m) => !m)}>{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
           {/* PRODUCT_TRUTH_DECORATIVE: help video - captions on / off */}
           <button type="button" className="hv-cb hv-cc" aria-label={t.cc} aria-pressed={cc} data-testid="help-video-cc" onClick={() => setCc((c) => !c)}>CC</button>
         </div>
-        <div className="hv-chap" data-testid="help-video-step"><span className="hv-chap-n">{t.step(now + 1, chapters.length)}</span><span className="hv-chap-name">{chapters[now] ? chapters[now].name : ''}</span></div>
+        {!compact && <div className="hv-chap" data-testid="help-video-step"><span className="hv-chap-n">{t.step(now + 1, chapters.length)}</span><span className="hv-chap-name">{chapters[now] ? chapters[now].name : ''}</span></div>}
       </div>
       <div className="hv-mini" data-testid="help-video-mini">
         <span className="hv-thumb" aria-hidden="true"><canvas ref={thumbRef} className="hv-thumb-frame" width="88" height="88" data-testid="help-video-thumb" /><span className="hv-thumb-ic"><Play size={16} fill="currentColor" /></span></span>
