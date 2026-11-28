@@ -3,11 +3,11 @@
 // (Downloads/TEKANGO-sketch-help-videos-2026-11-27) + the Owner's player decisions ("שיהיה ניתן לעצור את הסרטון בכל שלב, להריץ אחורה וקדימה,
 // למזער ולפתוח חזרה" - no "your turn" pause): on a computer a floating window in the inline-end corner, next to the open window and not over
 // it; on a phone a sheet of three quarters of the screen; both minimise to a bar and open again, and close only with X. Nothing is saved.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { CirclePlay, Minus, X, ChevronDown, ChevronUp, ChevronsLeft, ChevronsRight, Play, Pause, Volume2, VolumeX } from 'lucide-react';
 import { helpVideo } from '../data/helpVideos';
-import { HELP_VIDEO_EVENT, openHelpVideo } from '../utils/helpVideoEvents';
+import { HELP_VIDEO_EVENT, openHelpVideo, setActiveHelpVideo, subscribeActiveHelpVideo, getActiveHelpVideo } from '../utils/helpVideoEvents';
 import './helpVideo.css';
 
 
@@ -25,9 +25,11 @@ const clock = (s) => { const v = Math.max(0, Math.floor(s || 0)); return `${Math
 export function HelpVideoLink({ id, isHebrew, variant = 'pill', testId, onBeforeOpen = null }) {
   const t = T(isHebrew);
   const open = () => { if (onBeforeOpen) onBeforeOpen(); openHelpVideo(id); };
+  // the approved sketch: while its video is open or minimised the pill is filled (teal, white text)
+  const on = useSyncExternalStore(subscribeActiveHelpVideo, getActiveHelpVideo, () => null) === id && variant !== 'menu';
   return (
     // PRODUCT_TRUTH_DECORATIVE: opens the in-app help video (a floating player); nothing in the account or the quote changes
-    <button type="button" className={variant === 'menu' ? 'hv-link hv-link--menu' : 'hv-link'} data-testid={testId || `help-video-link-${id}`} onClick={open}>
+    <button type="button" className={`${variant === 'menu' ? 'hv-link hv-link--menu' : 'hv-link'}${on ? ' is-on' : ''}`} data-testid={testId || `help-video-link-${id}`} data-on={on ? 'true' : undefined} onClick={open}>
       <CirclePlay size={variant === 'menu' ? 17 : 16} strokeWidth={2} aria-hidden="true" /><span>{t.link}</span>
     </button>
   );
@@ -52,12 +54,15 @@ function useLayout() {
   return mode;
 }
 
-export function HelpVideoPlayer({ id, isHebrew, onClose }) {
+export function HelpVideoPlayer({ id, isHebrew, onClose, wake = 0 }) {
   const v = helpVideo(id, isHebrew);
   const t = T(isHebrew);
   const mode = useLayout(); const phone = mode !== 'desk'; // phone + tablet: the sheet
   const ref = useRef(null);
+  const thumbRef = useRef(null);
   const [mini, setMini] = useState(false);
+  // the link of the open video pressed again: the player opens again where it was (no restart)
+  useEffect(() => { if (wake) setMini(false); }, [wake]);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -67,6 +72,15 @@ export function HelpVideoPlayer({ id, isHebrew, onClose }) {
   let now = 0; chapters.forEach((c, i) => { if (time >= c.start) now = i; });
   const cue = v ? v.cues.find((c) => time >= c.start && time < c.end + 0.4) : null;
   useEffect(() => { const el = ref.current; if (!el) return; el.play().catch(() => setPlaying(false)); }, [id]);
+  // the minimised bar shows the current frame of the video (the approved sketch), drawn from the one <video> after every render while
+  // minimised (the time moves ~4 times a second)
+  useEffect(() => {
+    const c = thumbRef.current; const e = ref.current; if (!mini || !c || !e || !e.videoWidth) return;
+    let g; try { g = c.getContext('2d'); } catch { return; } if (!g) return;
+    const box = c.width; const pad = 4; const k = Math.min((box - pad * 2) / e.videoWidth, (box - pad * 2) / e.videoHeight);
+    const w = e.videoWidth * k; const h = e.videoHeight * k;
+    try { g.clearRect(0, 0, box, box); g.drawImage(e, (box - w) / 2, (box - h) / 2, w, h); } catch { /* no frame yet */ }
+  });
   if (!v) return null;
   const el = () => ref.current;
   const seek = (s) => { const e = el(); if (e) { e.currentTime = Math.min(Math.max(0, s), duration - 0.05); setTime(e.currentTime); } };
@@ -128,7 +142,7 @@ export function HelpVideoPlayer({ id, isHebrew, onClose }) {
         <div className="hv-chap" data-testid="help-video-step"><span className="hv-chap-n">{t.step(now + 1, chapters.length)}</span><span className="hv-chap-name">{chapters[now] ? chapters[now].name : ''}</span></div>
       </div>
       <div className="hv-mini" data-testid="help-video-mini">
-        <span className="hv-thumb" aria-hidden="true"><Play size={14} fill="currentColor" /></span>
+        <span className="hv-thumb" aria-hidden="true"><canvas ref={thumbRef} className="hv-thumb-frame" width="88" height="88" data-testid="help-video-thumb" /><span className="hv-thumb-ic"><Play size={16} fill="currentColor" /></span></span>
         <span className="hv-mtxt"><span className="hv-mt1">{v.title}</span><span className="hv-mt2">{t.step(now + 1, chapters.length)}</span></span>
         {/* PRODUCT_TRUTH_DECORATIVE: the minimised help video - play / pause */}
         <button type="button" className="hv-mb hv-mb--play" aria-label={playing ? t.pause : t.play} onClick={toggle}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button>
@@ -147,10 +161,13 @@ export function HelpVideoPlayer({ id, isHebrew, onClose }) {
 export default function HelpVideoHost({ isHebrew }) {
   const [open, setOpen] = useState(null);
   useEffect(() => {
-    const on = (e) => { const id = e?.detail?.id; if (id && helpVideo(id, true)) setOpen({ id, k: Date.now() }); };
+    // the same video again: open it where it is (wake); another video: replace it
+    const on = (e) => { const id = e?.detail?.id; if (id && helpVideo(id, true)) setOpen((o) => (o && o.id === id ? { ...o, wake: Date.now() } : { id, k: Date.now(), wake: 0 })); };
     window.addEventListener(HELP_VIDEO_EVENT, on);
     return () => window.removeEventListener(HELP_VIDEO_EVENT, on);
   }, []);
+  const openId = open ? open.id : null;
+  useEffect(() => { setActiveHelpVideo(openId); return () => setActiveHelpVideo(null); }, [openId]);
   if (!open) return null;
-  return <HelpVideoPlayer key={open.k} id={open.id} isHebrew={isHebrew} onClose={() => setOpen(null)} />;
+  return <HelpVideoPlayer key={open.k} id={open.id} isHebrew={isHebrew} wake={open.wake} onClose={() => setOpen(null)} />;
 }

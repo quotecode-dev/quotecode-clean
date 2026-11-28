@@ -132,6 +132,31 @@ describe('the floating player (the approved sketch + the Owner: stop any time, b
     act(() => openHelpVideo('file'));
     expect(screen.getByTestId('help-video-player').className).toContain('hv-tab');
   });
+  it('the sketch: the link of the open video is filled until X; pressing it again opens the minimised video where it was; the bar has the video frame', () => {
+    phone(false);
+    render(<><HelpVideoHost isHebrew /><HelpVideoLink id="ai" isHebrew testId="l-ai" /><HelpVideoLink id="file" isHebrew testId="l-file" /></>);
+    expect(screen.getByTestId('l-ai').className).not.toContain('is-on');
+    fireEvent.click(screen.getByTestId('l-ai'));
+    expect(screen.getByTestId('l-ai').className).toContain('is-on');
+    expect(screen.getByTestId('l-file').className).not.toContain('is-on');
+    const p = screen.getByTestId('help-video-player'); const video = p.querySelector('video');
+    fireEvent.click(screen.getByTestId('help-video-minimize'));
+    expect(p.getAttribute('data-mini')).toBe('true');
+    expect(screen.getByTestId('help-video-thumb').tagName).toBe('CANVAS');
+    expect(screen.getByTestId('l-ai').className).toContain('is-on'); // still filled while minimised
+    fireEvent.click(screen.getByTestId('l-ai'));
+    expect(screen.getByTestId('help-video-player')).toBe(p); // the same player (no restart) ...
+    expect(p.querySelector('video')).toBe(video);
+    expect(p.getAttribute('data-mini')).toBe('false'); // ... opened again
+    fireEvent.click(screen.getByTestId('l-file')); // another video replaces it
+    expect(screen.getByTestId('l-file').className).toContain('is-on');
+    expect(screen.getByTestId('l-ai').className).not.toContain('is-on');
+    fireEvent.click(screen.getByTestId('help-video-close'));
+    expect(screen.getByTestId('l-file').className).not.toContain('is-on');
+    const css = fs.readFileSync(path.join(here, 'components/helpVideo.css'), 'utf8');
+    expect(css).toMatch(/\.hv-link\.is-on[^{]*\{[^}]*background: #0F6672[^}]*color: #fff/);
+    expect(css).toMatch(/\.hv-thumb-frame \{[^}]*opacity: 0\.7/);
+  });
   it('the player sits above every window (z-index over the 10000 dialogs) and its CSS keeps the sketch places', () => {
     const css = fs.readFileSync(path.join(here, 'components/helpVideo.css'), 'utf8');
     expect(css).toMatch(/\.hv-root \{[^}]*z-index: 10050/);

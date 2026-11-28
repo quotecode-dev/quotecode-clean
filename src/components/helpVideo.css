@@ -5,6 +5,8 @@
 .hv-link { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid #b6dcd8;
   background: #f0f9f8; color: #0F6672; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; flex: none; }
 .hv-link:hover { background: #e2f3f1; }
+/* its video is open or minimised (the approved sketch): filled */
+.hv-link.is-on, .hv-link.is-on:hover { background: #0F6672; border-color: #0F6672; color: #fff; }
 .hv-link:focus-visible { outline: 3px solid #102444; outline-offset: 2px; }
 .hv-link svg { flex: none; }
 .hv-link--menu { height: 40px; width: 100%; border: none; border-radius: 8px; background: none; padding: 0 12px; gap: 12px; font-size: 15px; justify-content: flex-start; }
@@ -51,7 +53,10 @@
 .hv-tab .hv-mini { inset-inline-end: 24px; bottom: 84px; width: 380px; }
 .hv-is-mini .hv-panel, .hv-is-mini .hv-dim { display: none; }
 .hv-is-mini .hv-mini { display: flex; }
-.hv-thumb { width: 44px; height: 44px; border-radius: 8px; background: #0b1324; color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.hv-thumb { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #0b1324; color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+/* the current frame of the video, faded, with the play mark on it (the approved sketch) */
+.hv-thumb-frame { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.7; }
+.hv-thumb-ic { position: relative; display: inline-flex; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
 .hv-mtxt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .hv-mt1 { font-size: 13px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hv-mt2 { font-size: 12px; color: #64748b; }
