@@ -16,7 +16,7 @@ import {
   type Deps, type Agent, type Finding, type Result, type Run,
 } from './lib.ts';
 import { parseServiceAccount, API, SITE_URL, TOKEN_URL, ORIGIN } from '../search-console/lib.ts';
-import { runSocial, reviseSocial, openSocialSlots, TARGETS } from './social.ts';
+import { runSocial, reviseSocial, openSocialSlots, TARGETS, backfillLibraryImages } from './social.ts';
 // Codex release 9 (Owner console 2026-10-30, continuous work + "מאשר את השמות מאיה ועומר לסוכנים החדשים"): Maya (Customer Success), Omer
 // (the daily LIVE check, run on GitHub - its result comes back through the live-check function) and the manager's "Run now" chain
 import { scanAndDraft, sendApproved, type CsDeps, type Signal } from './customerSuccess.ts';
@@ -969,6 +969,9 @@ async function stillUpload(d: StageDeps, b: Record<string, unknown>): Promise<Ou
 }
 
 async function socialState(d: StageDeps): Promise<Out> {
+  // Owner console 2026-11-29 (L-22, typed: "מאשר לתת לשבעת הפוסטים שמחכים לאישור תמונות מספריית הסרטונים בתור ..." + "זה יותר מ 7"): the posts that
+  // were already waiting get their library images once, before the list is read (social.ts backfillLibraryImages)
+  await backfillLibraryImages(d, await d.recentActions());
   const posts = (await d.recentActions()).filter((a) => a.action_type === 'social_post').slice(0, 60);
   const profile = (await d.profiles()).find((p) => p.agent === 'social') ?? null;
   // Codex release 8: the replies waiting / handled (30 days) and the results of the published posts
