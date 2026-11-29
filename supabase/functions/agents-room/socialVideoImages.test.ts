@@ -60,23 +60,30 @@ describe('the next image in turn - none repeats before all were used', () => {
 describe('the posts already waiting get their library images once (Owner 2026-11-29, L-22)', () => {
   const waiting = (id: string, market: string, network: string, created: string, extra: Record<string, unknown> = {}) =>
     ({ id, action_type: 'social_post', status: 'proposed', created_at: created, payload: { market, network, art: 'quote', ...extra } }) as unknown as Action;
-  it('every waiting Facebook / Instagram post of each market, oldest first, in turn; nothing else is touched', async () => {
+  // ttimg1129 (Owner console 2026-11-29, typed incl. L-22: "גם פוסטי טיקטוק יקבלו את התמונה הבאה בתור מספריית הסרטונים, כולל פוסטי הטיקטוק שמחכים
+  // לאישור או לפרסום (עדכון התמונה בלבד בשרת)"): the TikTok posts waiting or approved join the same turn; an approved one stays approved
+  it('every waiting post of each market (Facebook / Instagram / TikTok) and every approved TikTok post, oldest first, in turn; nothing else is touched', async () => {
     const actions = [
       waiting('b', 'il', 'instagram', '2026-11-29T05:02:00Z'), waiting('a', 'il', 'facebook', '2026-11-29T05:02:00Z'), waiting('c', 'il', 'facebook', '2026-11-29T05:02:01Z'),
       waiting('e', 'intl', 'instagram', '2026-11-29T05:02:00Z'), waiting('t', 'il', 'tiktok', '2026-11-29T05:02:00Z'),
       waiting('s', 'il', 'facebook', '2026-11-29T05:02:00Z', { still_url: 'https://x.supabase.co/storage/v1/object/public/social-stills/il/1.jpg' }),
       waiting('done', 'il', 'facebook', '2026-11-29T05:02:00Z'), waiting('new', 'il', 'facebook', '2026-12-06T05:02:00Z'),
       waiting('has', 'intl', 'facebook', '2026-11-29T05:02:00Z', { video_image: 'gym-card', video_seq: 4 }),
+      waiting('ta', 'intl', 'tiktok', '2026-11-15T09:17:00Z'), waiting('tp', 'il', 'tiktok', '2026-11-22T06:16:00Z'), waiting('tx', 'il', 'tiktok', '2026-11-22T06:16:00Z'),
     ];
-    (actions[6] as unknown as { status: string }).status = 'approved';
-    const updates: Record<string, Record<string, unknown>> = {}; const when: string[] = [];
-    const n = await backfillLibraryImages({ updateAction: async (id: string, patch: Record<string, unknown>, w?: string) => { updates[id] = patch.payload as Record<string, unknown>; when.push(String(w)); } }, actions);
-    expect(n).toBe(4);
-    expect(Object.keys(updates).sort()).toEqual(['a', 'b', 'c', 'e']);
-    expect([updates.a.video_image, updates.b.video_image, updates.c.video_image]).toEqual(['cafe-card', 'beach-clean', 'hardware-card']);
-    expect([updates.a.video_seq, updates.b.video_seq, updates.c.video_seq]).toEqual([0, 1, 2]);
-    expect(updates.e).toMatchObject({ video_image: 'soccer-clean', video_seq: 5, market: 'intl', art: 'quote' });
-    expect(when.every((w) => w === 'proposed')).toBe(true);
+    for (const i of [6, 9, 10]) (actions[i] as unknown as { status: string }).status = 'approved';
+    (actions[11] as unknown as { status: string }).status = 'done';
+    const updates: Record<string, Record<string, unknown>> = {}; const when: Record<string, string> = {};
+    const n = await backfillLibraryImages({ updateAction: async (id: string, patch: Record<string, unknown>, w?: string) => { updates[id] = patch.payload as Record<string, unknown>; when[id] = String(w); } }, actions);
+    expect(n).toBe(7);
+    expect(Object.keys(updates).sort()).toEqual(['a', 'b', 'c', 'e', 't', 'ta', 'tp']);
+    // il: tp (approved TikTok, 22/11) first, then a, b, t (same second, by id), then c
+    expect(['tp', 'a', 'b', 't', 'c'].map((k) => updates[k].video_image)).toEqual(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card']);
+    expect(['tp', 'a', 'b', 't', 'c'].map((k) => updates[k].video_seq)).toEqual([0, 1, 2, 3, 4]);
+    // intl: after the placed post (4): ta (15/11) then e
+    expect(updates.ta).toMatchObject({ video_image: 'soccer-clean', video_seq: 5, market: 'intl', network: 'tiktok', art: 'quote' });
+    expect(updates.e).toMatchObject({ video_image: 'barber-card', video_seq: 6, market: 'intl', art: 'quote' });
+    expect(when).toEqual({ a: 'proposed', b: 'proposed', c: 'proposed', e: 'proposed', t: 'proposed', ta: 'approved', tp: 'approved' });
   });
   it('a second look changes nothing (once)', async () => {
     const a = waiting('a', 'il', 'facebook', '2026-11-29T05:02:00Z', { video_image: 'cafe-card', video_seq: 0 });
@@ -87,10 +94,10 @@ describe('the posts already waiting get their library images once (Owner 2026-11
 });
 
 describe('a post carries its image; the publication sends it', () => {
-  it('Facebook / Instagram posts carry the library image; a TikTok post (a video) does not', () => {
+  it('Facebook / Instagram / TikTok posts carry the library image (TikTok since ttimg1129)', () => {
     expect(postAction('k', 'w', ch('fb_il'), P, 0, { key: 'gym-card', seq: 4 }).payload).toMatchObject({ market: 'il', art: 'quote', video_image: 'gym-card', video_seq: 4 });
     expect(postAction('k', 'w', ch('ig_intl'), { ...P, channel: 'ig_intl' }, 0, { key: 'gym-card', seq: 0 }).payload).toMatchObject({ video_image: 'gym-card' });
-    expect(postAction('k', 'w', ch('tt_il'), { ...P, channel: 'tt_il' }, 0, { key: 'gym-card', seq: 0 }).payload).not.toHaveProperty('video_image');
+    expect(postAction('k', 'w', ch('tt_il'), { ...P, channel: 'tt_il' }, 0, { key: 'gym-card', seq: 7 }).payload).toMatchObject({ network: 'tiktok', video_image: 'gym-card', video_seq: 7 });
     expect(postAction('k', 'w', ch('fb_il'), P, 0, { key: 'nope', seq: 0 }).payload).not.toHaveProperty('video_image');
     expect(postAction('k', 'w', ch('fb_il'), P, 0).payload).not.toHaveProperty('video_image');
   });

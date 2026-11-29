@@ -225,3 +225,19 @@ describe('the library image on the screen (Owner 2026-11-29, L-22)', () => {
     expect(screen.getByTestId('social-post-art-p4').getAttribute('src')).toBe('/social/art/quote.jpg');
   });
 });
+
+// Owner console 2026-11-29, typed (L-22): "תיקון תמונת הפוסט במסך הפוסטים בחדר הסוכנים כך שתהיה ריבועית ולא מתוחה בכל רוחב, בלי שינוי אחר במסך"
+describe('the post image is a fixed square (Owner 2026-11-29, L-22)', () => {
+  it('every post image - TikTok waiting / approved and Facebook - is 112 x 112, kept to the top of its card and never stretched', async () => {
+    const withImage = (p, k) => ({ ...p, payload: { ...p.payload, video_image: k } });
+    invoke.mockResolvedValue({ data: { ...STATE, posts: [withImage(post('p1', 'fb_il', 'proposed'), 'gym-card'), withImage(post('t1', 'tt_il', 'proposed'), 'gym-clean'), withImage(post('t2', 'tt_intl', 'approved'), 'soccer-clean')] }, error: null });
+    render(<AdminSocialPosts isHebrew />);
+    await waitFor(() => expect(screen.getByTestId('social-posts')).toBeTruthy());
+    for (const id of ['p1', 't1', 't2']) {
+      const st = screen.getByTestId(`social-post-art-${id}`).style;
+      expect([st.width, st.height, st.alignSelf, st.objectFit]).toEqual(['112px', '112px', 'flex-start', 'cover']);
+    }
+    expect(screen.getByTestId('social-post-art-t1').getAttribute('src')).toBe('/social/video/gym-clean-he.jpg');
+    expect(screen.getByTestId('social-post-art-t2').getAttribute('src')).toBe('/social/video/soccer-clean-en.jpg');
+  });
+});
