@@ -276,18 +276,20 @@ describe('the supervisor (L-22, Owner 2026-10-27 "מאשר את שניהם")', (
 // Owner console 2026-11-29, typed (L-22): "מאשר שינוי ב-L-22: כל פוסט חדש של מאמר יקבל את התמונה הבאה בתור מספריית התמונות מהסרטונים, בלי חזרה עד
 // שכולן שומשו, כולל העלאת הפונקציה לשרת ושחרור עד הלייב, בלי לפרסם שום פוסט"
 describe('the library image of every new post (Owner 2026-11-29, L-22)', () => {
-  it('a week: each Facebook / Instagram post takes the next library image of its market, none twice; TikTok none; nothing is posted', async () => {
+  // ttimg1129 (Owner console 2026-11-29, typed incl. L-22: "גם פוסטי טיקטוק יקבלו את התמונה הבאה בתור מספריית הסרטונים"): TikTok joins the turn
+  it('a week: each post (Facebook / Instagram / TikTok) takes the next library image of its market, none twice; nothing is posted', async () => {
     const d = deps();
     await handle({ action: 'run', agent: 'social' }, d, paths);
     const all = posts(d);
     for (const m of ['il', 'intl']) {
-      const imgs = all.filter((a) => a.payload.market === m && a.payload.network !== 'tiktok').map((a) => a.payload.video_image);
-      expect(imgs.length).toBe(m === 'il' ? 3 : 5);
+      const imgs = all.filter((a) => a.payload.market === m).map((a) => a.payload.video_image);
+      expect(imgs.length).toBe(m === 'il' ? 4 : 6);
       expect(new Set(imgs).size).toBe(imgs.length);
-      expect(imgs).toEqual(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card'].slice(0, imgs.length));
-      expect(all.filter((a) => a.payload.market === m && a.payload.network !== 'tiktok').map((a) => a.payload.video_seq)).toEqual([0, 1, 2, 3, 4].slice(0, imgs.length));
+      expect(imgs).toEqual(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card', 'soccer-clean'].slice(0, imgs.length));
+      expect(all.filter((a) => a.payload.market === m).map((a) => a.payload.video_seq)).toEqual([0, 1, 2, 3, 4, 5].slice(0, imgs.length));
     }
-    expect(all.filter((a) => a.payload.network === 'tiktok').every((a) => !('video_image' in a.payload))).toBe(true);
+    expect(all.filter((a) => a.payload.network === 'tiktok').length).toBe(2);
+    expect(all.filter((a) => a.payload.network === 'tiktok').every((a) => typeof a.payload.video_image === 'string')).toBe(true);
     expect(d.publishSocial).not.toHaveBeenCalled();
     expect(all.every((a) => a.status === 'proposed')).toBe(true);
   });
@@ -312,10 +314,10 @@ describe('the agents room list fills the library images of the posts already wai
     (d.can as ReturnType<typeof vi.fn>).mockResolvedValue(true);
     const r = await handle({ action: 'social_state' }, d, paths);
     expect(r.status).toBe(200);
-    const shown = (r.body as { posts: Action[] }).posts.filter((a) => a.payload.network !== 'tiktok');
-    expect(shown.length).toBe(8);
+    const shown = (r.body as { posts: Action[] }).posts;
+    expect(shown.length).toBe(10);
     expect(shown.every((a) => typeof a.payload.video_image === 'string')).toBe(true);
-    expect(new Set(shown.filter((a) => a.payload.market === 'intl').map((a) => a.payload.video_image)).size).toBe(5);
+    expect(new Set(shown.filter((a) => a.payload.market === 'intl').map((a) => a.payload.video_image)).size).toBe(6);
     expect(posts(d).every((a) => a.status === 'proposed')).toBe(true);
     expect(d.publishSocial).not.toHaveBeenCalled();
     const before = JSON.stringify(posts(d).map((a) => a.payload));
