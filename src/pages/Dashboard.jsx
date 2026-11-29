@@ -1394,10 +1394,6 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
       const requested = searchParams.get('section');
       setAdminSectionState(ADMIN_SECTION_IDS.has(requested) ? requested : DEFAULT_ADMIN_SECTION);
       setActiveTab('admin_clients');
-    } else if (searchParams.get('code') && /^tt1\./.test(searchParams.get('state') || '')) {
-      // tiktok1130 (Owner 2026-11-30, L-22): the return from TikTok's consent page opens the social media screen, which finishes the connection
-      setAdminSectionState(ADMIN_SECTION_IDS.has('social') ? 'social' : DEFAULT_ADMIN_SECTION);
-      setActiveTab('admin_clients');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

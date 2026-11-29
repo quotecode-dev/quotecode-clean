@@ -17,7 +17,6 @@ import {
 } from './lib.ts';
 import { parseServiceAccount, API, SITE_URL, TOKEN_URL, ORIGIN } from '../search-console/lib.ts';
 import { runSocial, reviseSocial, openSocialSlots, TARGETS, backfillLibraryImages } from './social.ts';
-import { isTikTokChannel, readTikTokOptions, tiktokOptionsError, type TikTokChannel, type CreatorInfo } from './tiktok.ts';
 // Codex release 9 (Owner console 2026-10-30, continuous work + "מאשר את השמות מאיה ועומר לסוכנים החדשים"): Maya (Customer Success), Omer
 // (the daily LIVE check, run on GitHub - its result comes back through the live-check function) and the manager's "Run now" chain
 import { scanAndDraft, sendApproved, type CsDeps, type Signal } from './customerSuccess.ts';
@@ -61,13 +60,6 @@ export interface StageDeps extends Deps, Partial<Omit<CsDeps, 'now'>>,
   can(permission: 'social.view' | 'social.publish'): Promise<boolean>;
   // stage 2 (Owner 2026-10-27, "מאשר את שלב 2 של סוכנת הרשתות"): the accounts whose page token is configured, and the publication itself
   connectedChannels(): string[];
-  // tiktok1130 (Owner console 2026-11-30, L-22): TikTok automatic posting - the accounts the Owner connected (tokens in the database, encrypted)
-  tiktok?: {
-    connected(): Promise<{ channel: string; displayName: string }[]>;
-    authUrl(channel: TikTokChannel): Promise<string>;
-    connect(code: unknown, state: unknown): Promise<{ channel: string; displayName: string }>;
-    creatorInfo(channel: TikTokChannel): Promise<CreatorInfo>;
-  };
   publishSocial(channel: string, payload: Record<string, unknown>, onContainer?: (containerId: string) => Promise<void>): Promise<{ url: string; id: string }>;
   // Codex release 8 (Owner 2026-10-30): the Graph API of a connected account (its own page token), the results of our posts, the replies
   graph?: Graph;
@@ -512,7 +504,7 @@ async function checkHeadings(d: StageDeps, heads: { he: string; en: string }, se
 const HOLD_SECONDS = DRAFT_HOLD_MS / 1000;
 
 // ---------------------------------------------------------------- the Owner's decisions
-export async function decide(d: StageDeps, b: { id?: unknown; decision?: unknown; note?: unknown; revision?: unknown; focus?: unknown; text?: unknown; digest?: unknown; tiktok?: unknown }, paths: string[]): Promise<Out> {
+export async function decide(d: StageDeps, b: { id?: unknown; decision?: unknown; note?: unknown; revision?: unknown; focus?: unknown; text?: unknown; digest?: unknown }, paths: string[]): Promise<Out> {
   const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
   if (!a) return { status: 404, body: { ok: false, code: 'not_found' } };
   if (a.status !== 'proposed' || (a.kind !== 'system' && a.kind !== 'claude')) return { status: 409, body: { ok: false, code: 'not_pending' } };
@@ -609,26 +601,14 @@ export async function decide(d: StageDeps, b: { id?: unknown; decision?: unknown
   // a social post (stage 1): the approval only marks it ready - the Owner posts it and then marks it published; nothing is posted here
   if (a.action_type === 'social_post') {
     const channel = String(a.payload?.channel ?? '');
-    const connected = (await autoChannels(d)).includes(channel);
-    // tiktok1130 (L-22): a connected TikTok account publishes only with the Owner's own TikTok choices on this post (TikTok's content
-    // sharing guidelines): a privacy level from the account's options, comments, the commercial content disclosure - checked against
-    // the account's current creator info, then kept on the post for the publication
-    let tiktokOptions: ReturnType<typeof readTikTokOptions> = null;
-    if (connected && isTikTokChannel(channel)) {
-      tiktokOptions = readTikTokOptions(b.tiktok);
-      if (!tiktokOptions) return { status: 400, body: { ok: false, code: 'tiktok_options' } };
-      let info: CreatorInfo;
-      try { info = await d.tiktok!.creatorInfo(channel); } catch { return { status: 409, body: { ok: false, code: 'tiktok_unavailable' } }; }
-      const bad = tiktokOptionsError(tiktokOptions, info);
-      if (bad) return { status: 400, body: { ok: false, code: bad } };
-    }
+    const connected = d.connectedChannels().includes(channel);
     // Owner console 2026-11-02 (typed: "מאשר את התוכנית ל-R09, R10, R18 ו-R19, כולל שינוי ב-L-22, L-02, L-15 ו-L-12, שחרור עד הלייב"), Codex R09: only the version on the Owner's screen is approved
     const seen = typeof b.digest === 'string' ? b.digest : '';
     if (seen !== socialPostDigest(a.payload)) return { status: 409, body: { ok: false, code: 'post_changed' } };
     // stage 2: a connected account publishes now - only the request whose claim is stored publishes, never twice (the claim, not the
     // decision time: the database spells a time its own way, and two presses can share a millisecond - the fix of 2026-10-27)
     const claim = `${CLAIM}${crypto.randomUUID()}`;
-    await d.updateAction(a.id, { status: 'approved', decided_at: at, ...(connected ? { error: claim } : {}), ...(tiktokOptions ? { payload: { ...a.payload, tiktok_options: tiktokOptions } } : {}) }, 'proposed');
+    await d.updateAction(a.id, { status: 'approved', decided_at: at, ...(connected ? { error: claim } : {}) }, 'proposed');
     // a rewrite that landed between the read and the claim: the post goes back to waiting, nothing is published
     const held = await d.getAction(a.id);
     if (held && socialPostDigest(held.payload) !== seen) {
@@ -988,15 +968,6 @@ async function stillUpload(d: StageDeps, b: Record<string, unknown>): Promise<Ou
   return { status: 200, body: { ok: true } };
 }
 
-// the accounts that publish on approval: Meta (function secrets) and the TikTok accounts the Owner connected (tiktok1130, L-22)
-async function tiktokAccounts(d: StageDeps): Promise<{ channel: string; displayName: string }[]> {
-  if (!d.tiktok) return [];
-  try { return (await d.tiktok.connected()).filter((x) => isTikTokChannel(x.channel)); } catch { return []; }
-}
-async function autoChannels(d: StageDeps): Promise<string[]> {
-  return [...d.connectedChannels(), ...(await tiktokAccounts(d)).map((x) => x.channel)];
-}
-
 async function socialState(d: StageDeps): Promise<Out> {
   // Owner console 2026-11-29 (L-22, typed: "מאשר לתת לשבעת הפוסטים שמחכים לאישור תמונות מספריית הסרטונים בתור ..." + "זה יותר מ 7"): the posts that
   // were already waiting get their library images once, before the list is read (social.ts backfillLibraryImages)
@@ -1011,8 +982,7 @@ async function socialState(d: StageDeps): Promise<Out> {
   const care = (await d.recentActions()).find((a) => a.source === 'social' && a.kind === 'info' && String(a.dedupe_key ?? '').startsWith('social-care:')) ?? null;
   const waiting = d.stillsWaiting ? await d.stillsWaiting().catch(() => [] as Still[]) : [];
   const stillsWaiting = { il: waiting.filter((s) => s.market === 'il').length, intl: waiting.filter((s) => s.market === 'intl').length };
-  const tiktok = { configured: !!d.tiktok, accounts: await tiktokAccounts(d) };
-  return { status: 200, body: { ok: true, posts, profile, canPublish: await d.can('social.publish'), autoChannels: [...d.connectedChannels(), ...tiktok.accounts.map((x) => x.channel)], tiktok, replies, metrics, content, care, stillsWaiting } };
+  return { status: 200, body: { ok: true, posts, profile, canPublish: await d.can('social.publish'), autoChannels: d.connectedChannels(), replies, metrics, content, care, stillsWaiting } };
 }
 
 // publishes a social post this request claimed (its claim is the stored one); a failure leaves it ready with the reason
@@ -1075,8 +1045,7 @@ async function metaIncident(d: StageDeps, channel: string, code: string): Promis
 async function publishNow(d: StageDeps, b: Record<string, unknown>): Promise<Out> {
   const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
   const channel = String(a?.payload?.channel ?? '');
-  if (!a || a.action_type !== 'social_post' || a.status !== 'approved' || !a.decided_at || !(await autoChannels(d)).includes(channel)
-    || (isTikTokChannel(channel) && !readTikTokOptions(a.payload?.tiktok_options))) {
+  if (!a || a.action_type !== 'social_post' || a.status !== 'approved' || !a.decided_at || !d.connectedChannels().includes(channel)) {
     return { status: 409, body: { ok: false, code: 'not_ready' } };
   }
   const last = Date.parse(a.decided_at);
@@ -1100,25 +1069,6 @@ async function markDone(d: StageDeps, b: Record<string, unknown>): Promise<Out> 
   return { status: 200, body: { ok: true, status: 'done' } };
 }
 
-// tiktok1130 (Owner console 2026-11-30, L-22): connecting a TikTok account (the address of TikTok's own consent page, then the code TikTok
-// returns with the signed state) and the account's creator info for the post form. Nothing is posted here.
-const TIKTOK_ACTIONS = ['tiktok_auth_url', 'tiktok_connect', 'tiktok_creator_info'];
-async function tiktokAction(d: StageDeps, b: Record<string, unknown>): Promise<Out> {
-  if (!d.tiktok) return { status: 409, body: { ok: false, code: 'tiktok_not_configured' } };
-  const refused = (e: unknown, fallback: string): Out => ({ status: (e as { definite?: unknown })?.definite === true ? 400 : 502,
-    body: { ok: false, code: String((e as Error)?.message ?? fallback).slice(0, 80) } });
-  if (b.action === 'tiktok_auth_url') {
-    if (!isTikTokChannel(b.channel)) return { status: 400, body: { ok: false, code: 'tiktok_channel' } };
-    try { return { status: 200, body: { ok: true, url: await d.tiktok.authUrl(b.channel) } }; } catch (e) { return refused(e, 'tiktok_auth'); }
-  }
-  if (b.action === 'tiktok_connect') {
-    try { const r = await d.tiktok.connect(b.code, b.state); return { status: 200, body: { ok: true, channel: r.channel, displayName: r.displayName } }; }
-    catch (e) { return refused(e, 'tiktok_connect'); }
-  }
-  if (!isTikTokChannel(b.channel)) return { status: 400, body: { ok: false, code: 'tiktok_channel' } };
-  try { return { status: 200, body: { ok: true, creator: await d.tiktok.creatorInfo(b.channel) } }; } catch (e) { return refused(e, 'tiktok_creator'); }
-}
-
 export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Promise<string[]>): Promise<Out> {
   const who = await d.caller();
   const b = (body ?? {}) as Record<string, unknown>;
@@ -1128,7 +1078,6 @@ export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Pr
     // not now / mark published with social.publish, and only on a social post (any other action is the Owner's)
     if (b.action === 'social_state') return (await d.can('social.view')) ? socialState(d) : forbidden;
     if (b.action === 'still_upload') return (await d.can('social.view')) && (await d.can('social.publish')) ? stillUpload(d, b) : forbidden;
-    if (TIKTOK_ACTIONS.includes(String(b.action))) return (await d.can('social.view')) && (await d.can('social.publish')) ? tiktokAction(d, b) : forbidden;
     if (b.action === 'decide' || b.action === 'revise' || b.action === 'mark_done' || b.action === 'publish_now') {
       // both permissions, checked before anything is read (the review of 2026-10-27)
       if (!(await d.can('social.view')) || !(await d.can('social.publish'))) return forbidden;
@@ -1148,10 +1097,6 @@ export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Pr
       return adminOnly(() => socialState(d));
     case 'still_upload':
       return adminOnly(() => stillUpload(d, b));
-    case 'tiktok_auth_url':
-    case 'tiktok_connect':
-    case 'tiktok_creator_info':
-      return adminOnly(() => tiktokAction(d, b));
     case 'state': {
       const r = await handler(body, d, sitemapPaths);
       if (r.status !== 200) return r;
