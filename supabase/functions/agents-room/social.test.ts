@@ -285,6 +285,7 @@ describe('the library image of every new post (Owner 2026-11-29, L-22)', () => {
       expect(imgs.length).toBe(m === 'il' ? 3 : 5);
       expect(new Set(imgs).size).toBe(imgs.length);
       expect(imgs).toEqual(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card'].slice(0, imgs.length));
+      expect(all.filter((a) => a.payload.market === m && a.payload.network !== 'tiktok').map((a) => a.payload.video_seq)).toEqual([0, 1, 2, 3, 4].slice(0, imgs.length));
     }
     expect(all.filter((a) => a.payload.network === 'tiktok').every((a) => !('video_image' in a.payload))).toBe(true);
     expect(d.publishSocial).not.toHaveBeenCalled();
@@ -294,10 +295,31 @@ describe('the library image of every new post (Owner 2026-11-29, L-22)', () => {
     const d = deps();
     await handle({ action: 'run', agent: 'social' }, d, paths);
     const a = posts(d).find((x) => x.payload.channel === 'ig_il')!;
-    const img = a.payload.video_image;
+    const img = a.payload.video_image; const seq = a.payload.video_seq;
     expect(img).toBeTruthy();
     (d.complete as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ content: JSON.stringify({ posts: [post('ig_il', { text: `${HE} עכשיו גם עם מעקב צפייה.` })] }), promptTokens: 1000, completionTokens: 500 });
     expect((await handle({ action: 'revise', id: a.id, note: 'להזכיר את מעקב הצפייה' }, d, paths)).body).toMatchObject({ ok: true, status: 'revised' });
     expect(d.actions.get(a.id)!.payload.video_image).toBe(img);
+    expect(d.actions.get(a.id)!.payload.video_seq).toBe(seq);
+  });
+});
+
+describe('the agents room list fills the library images of the posts already waiting (Owner 2026-11-29, L-22)', () => {
+  it('opening the posts list gives the waiting posts their images once; the screen gets them; nothing is approved or published', async () => {
+    const d = deps();
+    await handle({ action: 'run', agent: 'social' }, d, paths);
+    for (const a of posts(d)) { delete (a.payload as Record<string, unknown>).video_image; delete (a.payload as Record<string, unknown>).video_seq; }
+    (d.can as ReturnType<typeof vi.fn>).mockResolvedValue(true);
+    const r = await handle({ action: 'social_state' }, d, paths);
+    expect(r.status).toBe(200);
+    const shown = (r.body as { posts: Action[] }).posts.filter((a) => a.payload.network !== 'tiktok');
+    expect(shown.length).toBe(8);
+    expect(shown.every((a) => typeof a.payload.video_image === 'string')).toBe(true);
+    expect(new Set(shown.filter((a) => a.payload.market === 'intl').map((a) => a.payload.video_image)).size).toBe(5);
+    expect(posts(d).every((a) => a.status === 'proposed')).toBe(true);
+    expect(d.publishSocial).not.toHaveBeenCalled();
+    const before = JSON.stringify(posts(d).map((a) => a.payload));
+    await handle({ action: 'social_state' }, d, paths);
+    expect(JSON.stringify(posts(d).map((a) => a.payload))).toBe(before);
   });
 });
