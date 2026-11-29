@@ -801,6 +801,12 @@
       "mode": "transaction",
       "replay": "required",
       "basis": "header: 'tekango-migration-contract: mode=transaction replay=required' (CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS / CREATE OR REPLACE / DROP TRIGGER IF EXISTS / DROP POLICY IF EXISTS)"
+    },
+    "20261130100000_social_channel_tokens.sql": {
+      "sha256": "277e8209e06564706858c50628946b22281fadcb4ecbbc467b16966647054827",
+      "mode": "transaction",
+      "replay": "required",
+      "basis": "header: 'tekango-migration-contract: mode=transaction replay=required' (CREATE TABLE IF NOT EXISTS / idempotent ALTER / REVOKE / GRANT)"
     }
   }
 }

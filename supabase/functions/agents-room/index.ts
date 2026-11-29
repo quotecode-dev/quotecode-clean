@@ -22,7 +22,12 @@ import { normTopic, type Inventory } from './articleTopics.ts';
 // Stage 2 (Owner console 2026-10-27, typed: "מאשר את תוכנית שלב 2 עם מנהל הסוכנים"): the agents manager, the Owner's approvals, agent
 // names, articles. New secret (optional until the Owner sets it): VERCEL_DEPLOY_HOOK_URL - the site rebuild after an approved article.
 import { handle, type StageDeps, type AnyAgent } from './manager.ts';
-import { TARGETS, publishToMeta } from './social.ts';
+import { TARGETS, publishToMeta, postImage } from './social.ts';
+// tiktok1130 (Owner console 2026-11-30, L-22): TikTok automatic posting. Secrets (the Owner sets them): TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET
+// of the TEKANGO Social app. The accounts' tokens are stored ENCRYPTED in social_channel_tokens (AES-GCM, a key derived from the client
+// secret - a new secret means connecting the accounts again) and sent to TikTok only.
+import { TT_CHANNELS, isTikTokChannel, signState, authorizeUrl, connectTikTok, accessFor, creatorInfo, publishTikTokPhoto, readTikTokOptions,
+  TikTokError, type TikTokStore, type TikTokTokens, type TikTokChannel } from './tiktok.ts';
 import { rs256Sign, sitemapPaths, ORIGIN } from '../search-console/lib.ts';
 import { sendMail } from '../support-inbound/mail.ts';
 import type { Chain, Step } from './chain.ts';
@@ -121,11 +126,53 @@ Deno.serve(async (req: Request) => {
     finishWeek: async (week, run, result) => { await db(admin.rpc('marketing_week_finish', { p_week: week, p_run: run, p_state: result.state, p_result: result })); },
   };
 
+  // tiktok1130: the TikTok connection - only when both app secrets are set
+  const ttCfg = { key: (Deno.env.get('TIKTOK_CLIENT_KEY') ?? '').trim(), secret: (Deno.env.get('TIKTOK_CLIENT_SECRET') ?? '').trim() };
+  const ttEnc = new TextEncoder();
+  const ttB64 = (bytes: Uint8Array) => { let x = ''; for (let i = 0; i < bytes.length; i += 0x8000) x += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(x); };
+  const ttUnB64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const ttKey = ttCfg.secret ? await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', ttEnc.encode(`agents-room/tiktok-token/${ttCfg.secret}`)), 'AES-GCM', false, ['encrypt', 'decrypt']) : null;
+  const ttSeal = async (text: string) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return `v1.${ttB64(iv)}.${ttB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ttKey!, ttEnc.encode(text))))}`; };
+  const ttOpen = async (sealed: string) => { const [v, iv, ct] = String(sealed).split('.'); if (v !== 'v1' || !iv || !ct) throw new TikTokError('tiktok_reconnect', true);
+    try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ttUnB64(iv) }, ttKey!, ttUnB64(ct))); } catch { throw new TikTokError('tiktok_reconnect', true); } };
+  const ttStore: TikTokStore = {
+    get: async (channel) => {
+      const r = (await db(admin.from('social_channel_tokens').select('channel, open_id, display_name, access_token, refresh_token, scope, access_expires_at, refresh_expires_at').eq('channel', channel).maybeSingle())) as Record<string, string> | null;
+      if (!r) return null;
+      return { channel, openId: r.open_id ?? '', displayName: r.display_name ?? '', access: await ttOpen(r.access_token), refresh: await ttOpen(r.refresh_token), scope: r.scope ?? '',
+        accessExpiresAt: Date.parse(r.access_expires_at), refreshExpiresAt: r.refresh_expires_at ? Date.parse(r.refresh_expires_at) : 0 };
+    },
+    save: async (t: TikTokTokens) => {
+      await db(admin.from('social_channel_tokens').upsert({ channel: t.channel, open_id: t.openId.slice(0, 200), display_name: t.displayName.slice(0, 120), access_token: await ttSeal(t.access),
+        refresh_token: await ttSeal(t.refresh), scope: t.scope.slice(0, 300), access_expires_at: new Date(t.accessExpiresAt).toISOString(),
+        refresh_expires_at: t.refreshExpiresAt ? new Date(t.refreshExpiresAt).toISOString() : null, updated_at: new Date().toISOString() }, { onConflict: 'channel' }));
+    },
+  };
+  const ttFetch = (u: string, i?: RequestInit) => timed(u, i, 20000);
+  const tiktok: StageDeps['tiktok'] = ttCfg.key && ttCfg.secret ? {
+    connected: async () => ((await db(admin.from('social_channel_tokens').select('channel, display_name').in('channel', [...TT_CHANNELS]))) as { channel: string; display_name: string | null }[])
+      .map((r) => ({ channel: r.channel, displayName: r.display_name ?? '' })),
+    authUrl: async (channel: TikTokChannel) => authorizeUrl(ttCfg.key, await signState(ttCfg.secret, channel, Date.now(), crypto.randomUUID().replace(/-/g, ''))),
+    connect: (code, state) => connectTikTok(ttFetch, ttCfg, ttStore, code, state, Date.now()),
+    creatorInfo: async (channel: TikTokChannel) => creatorInfo(ttFetch, await accessFor(ttFetch, ttCfg, ttStore, channel, Date.now())),
+  } : undefined;
+
   const deps: StageDeps = {
     caller: async () => role,
+    tiktok,
     // stage 2: the page tokens are function secrets (META_PAGE_IL_TOKEN / META_PAGE_INTL_TOKEN), read here only and sent to Meta only
     connectedChannels: () => Object.entries(TARGETS).filter(([, t]) => !!(Deno.env.get(t.tokenEnv) ?? '').trim()).map(([id]) => id),
-    publishSocial: (channel, payload, onContainer) => publishToMeta((u, i) => timed(u, i, 30000), (name) => (Deno.env.get(name) ?? '').trim(), channel, payload, onContainer),
+    publishSocial: async (channel, payload, onContainer) => {
+      if (isTikTokChannel(channel)) {
+        if (!tiktok) throw new TikTokError('tiktok_not_configured', true);
+        const opts = readTikTokOptions(payload?.tiktok_options);
+        if (!opts) throw new TikTokError('tiktok_options', true);
+        const access = await accessFor(ttFetch, ttCfg, ttStore, channel, Date.now());
+        const r = await publishTikTokPhoto(ttFetch, access, channel, postImage(payload), payload, opts);
+        return { url: r.url, id: r.id };
+      }
+      return publishToMeta((u, i) => timed(u, i, 30000), (name) => (Deno.env.get(name) ?? '').trim(), channel, payload, onContainer);
+    },
     can: async (permission) => {
       if (role === 'admin') return true;
       if (role === 'cron' || !asCaller) return false;

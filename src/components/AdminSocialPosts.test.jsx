@@ -241,3 +241,65 @@ describe('the post image is a fixed square (Owner 2026-11-29, L-22)', () => {
     expect(screen.getByTestId('social-post-art-t2').getAttribute('src')).toBe('/social/video/soccer-clean-en.jpg');
   });
 });
+
+// tiktok1130 (Owner console 2026-11-30, typed incl. L-22: "בניית פרסום אוטומטי לטיקטוק בחדר הסוכנים לשני החשבונות ... בלי לפרסם שום סרטון לציבור
+// בלי אישור"): connecting the accounts, TikTok's post form (no default privacy), the approval with exactly the Owner's choices
+describe('TikTok automatic posting on the screen (Owner 2026-11-30, L-22)', () => {
+  const ttState = (connected) => ({ ...STATE, posts: [post('t1', 'tt_il', 'proposed')], autoChannels: connected ? ['tt_il'] : [],
+    tiktok: { configured: true, accounts: connected ? [{ channel: 'tt_il', displayName: 'Tekango ישראל' }] : [] } });
+  const route = (state, extra = {}) => async (_fn, opts) => { const body = opts?.body || {};
+    if (body.action === 'social_state') return { data: state, error: null };
+    if (extra[body.action]) return { data: extra[body.action](body), error: null };
+    return { data: { ok: true }, error: null };
+  };
+  it.each([[true], [false]])('isHebrew=%s: the connect box shows both accounts; "Connect" offers TikTok\'s own consent page in this tab', async (isHebrew) => {
+    invoke.mockImplementation(route(ttState(false), { tiktok_auth_url: (b) => ({ ok: true, url: `https://www.tiktok.com/v2/auth/authorize/?state=${b.channel}` }) }));
+    render(<AdminSocialPosts isHebrew={isHebrew} />);
+    await waitFor(() => expect(screen.getByTestId('social-tiktok-connect')).toBeTruthy());
+    expect(screen.getByTestId('social-tiktok-connect-tt_il').textContent).toBe(isHebrew ? 'חיבור לטיקטוק' : 'Connect TikTok');
+    fireEvent.click(screen.getByTestId('social-tiktok-connect-tt_intl'));
+    const go = await screen.findByTestId('social-tiktok-continue-tt_intl');
+    expect(go.getAttribute('href')).toBe('https://www.tiktok.com/v2/auth/authorize/?state=tt_intl');
+    expect(go.getAttribute('target')).toBeNull();
+    expect(go.textContent).toBe(isHebrew ? 'המשך לטיקטוק' : 'Continue to TikTok');
+  });
+  it('a connected account: the form names the account, no privacy is chosen in advance, approve sends exactly the choices', async () => {
+    invoke.mockImplementation(route(ttState(true), { tiktok_creator_info: () => ({ ok: true, creator: { nickname: 'Tekango ישראל', username: 'tekangoisrael', privacyOptions: ['SELF_ONLY'], commentDisabled: false } }) }));
+    render(<AdminSocialPosts isHebrew />);
+    await waitFor(() => expect(screen.getByTestId('social-tiktok-form-t1')).toBeTruthy());
+    expect(screen.getByTestId('social-tiktok-connected-tt_il').textContent).toContain('Tekango ישראל');
+    expect(screen.getByTestId('social-tiktok-creator-t1').textContent).toBe('Tekango ישראל');
+    expect(screen.queryByTestId('social-approve-t1')).toBeNull();
+    expect(screen.getByTestId('social-tiktok-privacy-t1').value).toBe('');
+    expect(screen.getByTestId('social-tiktok-approve-t1').disabled).toBe(true);
+    expect(screen.getByTestId('social-tiktok-consent-t1').textContent).toContain('Music Usage Confirmation');
+    fireEvent.change(screen.getByTestId('social-tiktok-privacy-t1'), { target: { value: 'SELF_ONLY' } });
+    fireEvent.click(screen.getByTestId('social-tiktok-comment-t1'));
+    fireEvent.click(screen.getByTestId('social-tiktok-approve-t1'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('agents-room', expect.objectContaining({ body: expect.objectContaining({ action: 'decide', id: 't1', decision: 'approve',
+      tiktok: { privacy_level: 'SELF_ONLY', allow_comment: true, commercial: false, your_brand: false, branded: false } }) })));
+  });
+  it('the commercial disclosure needs one of its two choices; branded content is never private', async () => {
+    invoke.mockImplementation(route(ttState(true), { tiktok_creator_info: () => ({ ok: true, creator: { nickname: 'T', username: 't', privacyOptions: ['SELF_ONLY', 'PUBLIC_TO_EVERYONE'], commentDisabled: false } }) }));
+    render(<AdminSocialPosts isHebrew={false} />);
+    await waitFor(() => expect(screen.getByTestId('social-tiktok-form-t1')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('social-tiktok-privacy-t1'), { target: { value: 'SELF_ONLY' } });
+    fireEvent.click(screen.getByTestId('social-tiktok-commercial-t1'));
+    expect(screen.getByTestId('social-tiktok-approve-t1').disabled).toBe(true);
+    expect(screen.getByTestId('social-tiktok-branded-t1').disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('social-tiktok-yourbrand-t1'));
+    expect(screen.getByTestId('social-tiktok-approve-t1').disabled).toBe(false);
+  });
+  it('the return from TikTok (inside the router): the one-time code and state go to the function once, then leave the address', async () => {
+    const { MemoryRouter, useLocation } = await import('react-router-dom');
+    let loc = '';
+    const Where = () => { loc = useLocation().search; return null; };
+    invoke.mockImplementation(route(ttState(false), { tiktok_connect: () => ({ ok: true, channel: 'tt_il', displayName: 'Tekango ישראל' }) }));
+    render(<MemoryRouter initialEntries={['/dashboard?view=admin&section=social&code=abc&state=tt1.tt_il.9.n.sig&scopes=user.info.basic']}><AdminSocialPosts isHebrew /><Where /></MemoryRouter>);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('agents-room', { body: { action: 'tiktok_connect', code: 'abc', state: 'tt1.tt_il.9.n.sig' } }));
+    await waitFor(() => expect(screen.getByTestId('social-posts-notice').textContent).toContain('חשבון הטיקטוק חובר (Tekango ישראל)'));
+    expect(loc).toBe('?view=admin&section=social');
+    expect(invoke.mock.calls.filter((c) => c[1]?.body?.action === 'tiktok_connect')).toHaveLength(1);
+  });
+});
+
