@@ -122,8 +122,7 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
   const off = !!busy;
   return (
     <li style={{ border: '1px solid #dfe7ea', borderRadius: 10, padding: 12, listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: 12 }} data-testid={`social-post-${a.id}`} data-status={a.status}>
-      {/* Owner 2026-11-29 (L-22, typed: "תיקון תמונת הפוסט במסך הפוסטים בחדר הסוכנים כך שתהיה ריבועית ולא מתוחה בכל רוחב"): a fixed square, never stretched to the card's height */}
-      <img src={postImageOf(p)} alt="" width="112" height="112" loading="lazy" style={{ borderRadius: 8, border: '1px solid #dfe7ea', flex: '0 0 auto', width: 112, height: 112, alignSelf: 'flex-start', objectFit: 'cover' }} data-testid={`social-post-art-${a.id}`} />
+      <img src={postImageOf(p)} alt="" width="112" height="112" loading="lazy" style={{ borderRadius: 8, border: '1px solid #dfe7ea', flex: '0 0 auto' }} data-testid={`social-post-art-${a.id}`} />
       <div style={{ flex: '1 1 260px', minWidth: 0 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
           <span className="av-badge">{isHebrew ? net.he : net.en}</span>

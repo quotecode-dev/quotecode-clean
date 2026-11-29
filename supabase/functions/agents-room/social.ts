@@ -35,10 +35,8 @@ export const ART_KEYS = Object.freeze(['pricing', 'quote', 'signature', 'measure
 // Owner console 2026-11-29, typed (L-22): "מאשר שינוי ב-L-22: כל פוסט חדש של מאמר יקבל את התמונה הבאה בתור מספריית התמונות מהסרטונים, בלי חזרה עד
 // שכולן שומשו, כולל העלאת הפונקציה לשרת ושחרור עד הלייב, בלי לפרסם שום פוסט". The library: a frame of each of our seven video scenes, with the
 // "10 free quotes" card or clean with the logo, one copy per language (public/social/video/<key>-<he|en>.jpg; src/shared/socialVideoImages.js
-// holds the same list, social.test.ts pins the two equal). A new post takes the next one after the last used in its market, so none repeats
-// before all were used. A post of the stills folder keeps its own ad; a post made before this keeps its illustration. Owner console
-// 2026-11-29, typed: "מאשר שינוי ב-L-22: גם פוסטי טיקטוק יקבלו את התמונה הבאה בתור מספריית הסרטונים, כולל פוסטי הטיקטוק שמחכים לאישור או לפרסום
-// (עדכון התמונה בלבד בשרת) ... בלי לפרסם שום פוסט": a TikTok post takes its place in the same turn of its market as Facebook / Instagram.
+// holds the same list, social.test.ts pins the two equal). A new Facebook / Instagram post takes the next one after the last used in its
+// market, so none repeats before all were used. A post of the stills folder keeps its own ad; a post made before this keeps its illustration.
 export const VIDEO_IMAGES = Object.freeze(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card', 'soccer-clean', 'barber-card',
   'cafe-clean', 'beach-card', 'hardware-clean', 'bbq-card', 'gym-clean', 'soccer-card', 'barber-clean']);
 const IMAGE_LANG: Record<Market, string> = { il: 'he', intl: 'en' };
@@ -61,23 +59,18 @@ export function nextVideoImages(actions: Action[], market: Market, count: number
 // לפרסם שום פוסט" + "זה יותר מ 7": the Facebook / Instagram posts that were already waiting for approval (made before the library, so without a
 // library image or a stills ad) get the next library images of their market, oldest first, once. Only waiting posts made before the cut-off
 // are touched; nothing is approved or published; a decision taken meanwhile wins (the update applies only while the post still waits).
-// ttimg1129 (the Owner line above, L-22): the TikTok posts too - those waiting for approval and those approved and waiting to be posted by
-// hand (a TikTok post is never posted by the system, and marking it published never compares the image). Only the image fields change;
-// an approved post stays approved (the update applies only while it is still approved).
 export const LIBRARY_BACKFILL_BEFORE = '2026-11-30T00:00:00Z';
-const NETWORKS_FILLED = ['facebook', 'instagram', 'tiktok'];
-const fillable = (a: Action) => (a.status === 'proposed' && NETWORKS_FILLED.includes(String(a.payload?.network)))
-  || (a.status === 'approved' && a.payload?.network === 'tiktok');
 export async function backfillLibraryImages(d: Pick<StageDeps, 'updateAction'>, actions: Action[]): Promise<number> {
   const cut = Date.parse(LIBRARY_BACKFILL_BEFORE);
   let changed = 0;
   for (const market of ['il', 'intl'] as Market[]) {
-    const waiting = actions.filter((a) => a.action_type === 'social_post' && fillable(a) && a.payload?.market === market && !a.payload?.still_url
+    const waiting = actions.filter((a) => a.action_type === 'social_post' && a.status === 'proposed' && a.payload?.market === market
+      && (a.payload?.network === 'facebook' || a.payload?.network === 'instagram') && !a.payload?.still_url
       && !VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')) && Date.parse(String(a.created_at)) < cut)
       .sort((x, y) => (Date.parse(String(x.created_at)) - Date.parse(String(y.created_at))) || String(x.id).localeCompare(String(y.id)));
     const images = nextVideoImages(actions, market, waiting.length);
     for (let i = 0; i < waiting.length; i += 1) {
-      await d.updateAction(waiting[i].id, { payload: { ...waiting[i].payload, video_image: images[i].key, video_seq: images[i].seq } }, waiting[i].status === 'approved' ? 'approved' : 'proposed');
+      await d.updateAction(waiting[i].id, { payload: { ...waiting[i].payload, video_image: images[i].key, video_seq: images[i].seq } }, 'proposed');
       changed += 1;
     }
   }
@@ -153,7 +146,7 @@ export function postAction(key: string, week: string, c: Channel, p: Post, index
     detail_he: null, detail_en: null,
     payload: { channel: c.id, network: c.network, market: c.market, accountOpen: c.accountOpen, text: p.text, hashtags: p.hashtags,
       link: `${ORIGIN}${p.link_path}`, art: p.art, ...(c.network === 'tiktok' ? { video_script: p.video_script, video_scenes: p.video_scenes } : {}),
-      ...(videoImage && VIDEO_IMAGES.includes(videoImage.key) && Number.isInteger(videoImage.seq) ? { video_image: videoImage.key, video_seq: videoImage.seq } : {}) },
+      ...(c.network !== 'tiktok' && videoImage && VIDEO_IMAGES.includes(videoImage.key) && Number.isInteger(videoImage.seq) ? { video_image: videoImage.key, video_seq: videoImage.seq } : {}) },
     dedupe_key: `social:${week}:${c.id}:${index}`, // the database's unique key enforces the week's count per account, even for two runs at once
   };
 }
@@ -245,8 +238,8 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
       if (r.refused) throw new Error(r.refused);
       if (!r.posts) throw new Error('ai_unavailable');
       const used = new Set<string>();
-      // Owner 2026-11-29 (L-22): the library images of the week, in turn per market - every post, TikTok too (Owner line of ttimg1129)
-      const imageSlots = (m: Market) => slots.filter((s) => s.c.market === m).length;
+      // Owner 2026-11-29 (L-22): the library images of the week, in turn per market (Facebook / Instagram posts; a TikTok post is a video)
+      const imageSlots = (m: Market) => slots.filter((s) => s.c.market === m && s.c.network !== 'tiktok').length;
       const images: Record<Market, LibraryImage[]> = { il: nextVideoImages(actions, 'il', imageSlots('il')), intl: nextVideoImages(actions, 'intl', imageSlots('intl')) };
       for (const s of slots) {
         const k = r.posts.findIndex((p, i) => !used.has(String(i)) && p.channel === s.c.id);
@@ -254,7 +247,7 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
         used.add(String(k));
         const p = r.posts[k];
         if (postErrors(p, s.c, paths).length) { dropped += 1; continue; }
-        const image = images[s.c.market].shift();
+        const image = s.c.network === 'tiktok' ? undefined : images[s.c.market].shift();
         if (await d.insertAction(postAction(key, week, s.c, p, s.index, image))) stored += 1;
       }
     }
