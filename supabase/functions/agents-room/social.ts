@@ -42,39 +42,11 @@ export const VIDEO_IMAGES = Object.freeze(['cafe-card', 'beach-clean', 'hardware
 const IMAGE_LANG: Record<Market, string> = { il: 'he', intl: 'en' };
 export const videoImageUrl = (key: string, market: unknown): string | null =>
   (VIDEO_IMAGES.includes(key) && (market === 'il' || market === 'intl') ? `${ORIGIN}/social/video/${key}-${IMAGE_LANG[market]}.jpg` : null);
-// the next `count` library images of a market. Every post carries its place in the turn (video_seq, counting up per market), so the next one
-// follows the highest place used - posts made in the same second (a week's run) never confuse the turn. A post with an image but no place
-// (made before the places existed) falls back to "after the newest post with an image" (actions newest first, as recentActions reads them).
-export type LibraryImage = { key: string; seq: number };
-const isLibraryPost = (a: Action, market: Market) => a.action_type === 'social_post' && a.payload?.market === market && VIDEO_IMAGES.includes(String(a.payload?.video_image ?? ''));
-export function nextVideoImages(actions: Action[], market: Market, count: number): LibraryImage[] {
-  const placed = actions.filter((a) => isLibraryPost(a, market) && Number.isInteger(a.payload?.video_seq)).map((a) => Number(a.payload?.video_seq));
-  let next: number;
-  if (placed.length) next = Math.max(...placed) + 1;
-  else { const last = actions.find((a) => isLibraryPost(a, market)); next = last ? VIDEO_IMAGES.indexOf(String(last.payload?.video_image)) + 1 : 0; }
-  return Array.from({ length: Math.max(0, count) }, (_, i) => ({ key: VIDEO_IMAGES[(next + i) % VIDEO_IMAGES.length], seq: next + i }));
-}
-
-// Owner console 2026-11-29, typed: "מאשר לתת לשבעת הפוסטים שמחכים לאישור תמונות מספריית הסרטונים בתור, עדכון של הפוסטים האלה בלבד בשרת, בלי
-// לפרסם שום פוסט" + "זה יותר מ 7": the Facebook / Instagram posts that were already waiting for approval (made before the library, so without a
-// library image or a stills ad) get the next library images of their market, oldest first, once. Only waiting posts made before the cut-off
-// are touched; nothing is approved or published; a decision taken meanwhile wins (the update applies only while the post still waits).
-export const LIBRARY_BACKFILL_BEFORE = '2026-11-30T00:00:00Z';
-export async function backfillLibraryImages(d: Pick<StageDeps, 'updateAction'>, actions: Action[]): Promise<number> {
-  const cut = Date.parse(LIBRARY_BACKFILL_BEFORE);
-  let changed = 0;
-  for (const market of ['il', 'intl'] as Market[]) {
-    const waiting = actions.filter((a) => a.action_type === 'social_post' && a.status === 'proposed' && a.payload?.market === market
-      && (a.payload?.network === 'facebook' || a.payload?.network === 'instagram') && !a.payload?.still_url
-      && !VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')) && Date.parse(String(a.created_at)) < cut)
-      .sort((x, y) => (Date.parse(String(x.created_at)) - Date.parse(String(y.created_at))) || String(x.id).localeCompare(String(y.id)));
-    const images = nextVideoImages(actions, market, waiting.length);
-    for (let i = 0; i < waiting.length; i += 1) {
-      await d.updateAction(waiting[i].id, { payload: { ...waiting[i].payload, video_image: images[i].key, video_seq: images[i].seq } }, 'proposed');
-      changed += 1;
-    }
-  }
-  return changed;
+// the next `count` library images of a market: after the newest post of that market that has one (actions newest first, as recentActions reads them)
+export function nextVideoImages(actions: Action[], market: Market, count: number): string[] {
+  const last = actions.find((a) => a.action_type === 'social_post' && a.payload?.market === market && VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')));
+  let i = last ? VIDEO_IMAGES.indexOf(String(last.payload?.video_image)) + 1 : 0;
+  return Array.from({ length: Math.max(0, count) }, () => VIDEO_IMAGES[(i++) % VIDEO_IMAGES.length]);
 }
 const LIMITS: Record<Network, [number, number]> = { facebook: [80, 1200], instagram: [80, 1500], tiktok: [20, 300] };
 const NETWORK_HE: Record<Network, string> = { facebook: 'פייסבוק', instagram: 'אינסטגרם', tiktok: 'טיקטוק' };
@@ -138,7 +110,7 @@ const normPost = (p: Partial<Post>): Post => ({
 });
 
 const firstLine = (s: string, n: number) => (s.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, n);
-export function postAction(key: string, week: string, c: Channel, p: Post, index: number, videoImage?: LibraryImage) {
+export function postAction(key: string, week: string, c: Channel, p: Post, index: number, videoImage?: string) {
   const where = (he: boolean) => `${he ? NETWORK_HE[c.network] : NETWORK_EN[c.network]} ${c.market === 'il' ? (he ? 'ישראל' : 'Israel') : (he ? 'חו״ל' : 'international')}`;
   return {
     run_key: key, source: 'social' as const, kind: 'system' as const, action_type: 'social_post' as const,
@@ -146,7 +118,7 @@ export function postAction(key: string, week: string, c: Channel, p: Post, index
     detail_he: null, detail_en: null,
     payload: { channel: c.id, network: c.network, market: c.market, accountOpen: c.accountOpen, text: p.text, hashtags: p.hashtags,
       link: `${ORIGIN}${p.link_path}`, art: p.art, ...(c.network === 'tiktok' ? { video_script: p.video_script, video_scenes: p.video_scenes } : {}),
-      ...(c.network !== 'tiktok' && videoImage && VIDEO_IMAGES.includes(videoImage.key) && Number.isInteger(videoImage.seq) ? { video_image: videoImage.key, video_seq: videoImage.seq } : {}) },
+      ...(c.network !== 'tiktok' && videoImage && VIDEO_IMAGES.includes(videoImage) ? { video_image: videoImage } : {}) },
     dedupe_key: `social:${week}:${c.id}:${index}`, // the database's unique key enforces the week's count per account, even for two runs at once
   };
 }
@@ -240,7 +212,7 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
       const used = new Set<string>();
       // Owner 2026-11-29 (L-22): the library images of the week, in turn per market (Facebook / Instagram posts; a TikTok post is a video)
       const imageSlots = (m: Market) => slots.filter((s) => s.c.market === m && s.c.network !== 'tiktok').length;
-      const images: Record<Market, LibraryImage[]> = { il: nextVideoImages(actions, 'il', imageSlots('il')), intl: nextVideoImages(actions, 'intl', imageSlots('intl')) };
+      const images: Record<Market, string[]> = { il: nextVideoImages(actions, 'il', imageSlots('il')), intl: nextVideoImages(actions, 'intl', imageSlots('intl')) };
       for (const s of slots) {
         const k = r.posts.findIndex((p, i) => !used.has(String(i)) && p.channel === s.c.id);
         if (k < 0) { dropped += 1; continue; }
@@ -390,8 +362,7 @@ export async function reviseSocial(d: StageDeps, a: Action, note: string, paths:
   // a still of the folder stays the post's image after a rewrite of its text
   const still = a.payload?.still_url ? { still_url: a.payload.still_url, still_id: a.payload.still_id } : {};
   // Owner 2026-11-29 (L-22): a library image stays the post's image after a rewrite of its text (the turn is not taken again)
-  const libraryImage = VIDEO_IMAGES.includes(String(a.payload?.video_image ?? ''))
-    ? { video_image: String(a.payload?.video_image), ...(Number.isInteger(a.payload?.video_seq) ? { video_seq: a.payload?.video_seq } : {}) } : {};
+  const libraryImage = VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')) ? { video_image: String(a.payload?.video_image) } : {};
   await d.updateAction(a.id, { title_he: next.title_he, title_en: next.title_en, payload: { ...next.payload, ...still, ...libraryImage, revisions: revisions + 1 } }, 'proposed');
   return { ok: true, cost: r.cost, tokens: r.tokens };
 }

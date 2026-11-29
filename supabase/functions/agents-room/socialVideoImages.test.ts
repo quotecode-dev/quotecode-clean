@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VIDEO_IMAGES, videoImageUrl, nextVideoImages, postImage, postAction, CHANNELS, backfillLibraryImages, type Post } from './social.ts';
+import { VIDEO_IMAGES, videoImageUrl, nextVideoImages, postImage, postAction, CHANNELS, type Post } from './social.ts';
 import { VIDEO_IMAGES as SITE_VIDEO_IMAGES, videoImagePath } from '../../../src/shared/socialVideoImages.js';
 import { socialPostDigest } from '../_shared/socialPostDigest.js';
 import type { Action } from './manager.ts';
@@ -34,64 +34,29 @@ describe('the library', () => {
 });
 
 describe('the next image in turn - none repeats before all were used', () => {
-  const keys = (r: { key: string }[]) => r.map((x) => x.key);
-  it('starts at the first; after the highest place used in the same market; the other market has its own turn', () => {
-    expect(nextVideoImages([], 'il', 2)).toEqual([{ key: 'cafe-card', seq: 0 }, { key: 'beach-clean', seq: 1 }]);
-    const recent = [act('intl', 'gym-card', { video_seq: 4 }), act('il', 'bbq-clean', { video_seq: 3 }), act('il', 'cafe-card', { video_seq: 0 })];
-    expect(nextVideoImages(recent, 'il', 2)).toEqual([{ key: 'gym-card', seq: 4 }, { key: 'soccer-clean', seq: 5 }]);
-    expect(keys(nextVideoImages(recent, 'intl', 1))).toEqual(['soccer-clean']);
-  });
-  it('posts made in the same second (any order) never confuse the turn: the highest place wins', () => {
-    const sameSecond = [act('il', 'beach-clean', { video_seq: 1 }), act('il', 'hardware-card', { video_seq: 2 }), act('il', 'cafe-card', { video_seq: 0 })];
-    expect(keys(nextVideoImages(sameSecond, 'il', 1))).toEqual(['bbq-clean']);
-    expect(keys(nextVideoImages([...sameSecond].reverse(), 'il', 1))).toEqual(['bbq-clean']);
+  it('starts at the first; after the newest used image of the same market; the other market has its own turn', () => {
+    expect(nextVideoImages([], 'il', 2)).toEqual(['cafe-card', 'beach-clean']);
+    const recent = [act('intl', 'gym-card'), act('il', 'bbq-clean'), act('il', 'cafe-card')]; // newest first
+    expect(nextVideoImages(recent, 'il', 2)).toEqual(['gym-card', 'soccer-clean']);
+    expect(nextVideoImages(recent, 'intl', 1)).toEqual(['soccer-clean']);
   });
   it('after the last image it goes round again; 14 posts in a row use all 14 once', () => {
-    expect(nextVideoImages([act('il', 'barber-clean', { video_seq: 13 })], 'il', 2)).toEqual([{ key: 'cafe-card', seq: 14 }, { key: 'beach-clean', seq: 15 }]);
+    expect(nextVideoImages([act('il', 'barber-clean')], 'il', 2)).toEqual(['cafe-card', 'beach-clean']);
     let actions: Action[] = []; const seen: string[] = [];
-    for (let i = 0; i < 14; i += 1) { const [n] = nextVideoImages(actions, 'intl', 1); seen.push(n.key); actions = [act('intl', n.key, { video_seq: n.seq }), ...actions]; }
+    for (let i = 0; i < 14; i += 1) { const [k] = nextVideoImages(actions, 'intl', 1); seen.push(k); actions = [act('intl', k), ...actions]; }
     expect(new Set(seen).size).toBe(14);
   });
-  it('a post without a library image or with an unknown key does not move the turn; an image without a place falls back to the newest', () => {
-    expect(keys(nextVideoImages([act('il'), act('il', 'nope'), act('il', 'hardware-card')], 'il', 1))).toEqual(['bbq-clean']);
-  });
-});
-
-describe('the posts already waiting get their library images once (Owner 2026-11-29, L-22)', () => {
-  const waiting = (id: string, market: string, network: string, created: string, extra: Record<string, unknown> = {}) =>
-    ({ id, action_type: 'social_post', status: 'proposed', created_at: created, payload: { market, network, art: 'quote', ...extra } }) as unknown as Action;
-  it('every waiting Facebook / Instagram post of each market, oldest first, in turn; nothing else is touched', async () => {
-    const actions = [
-      waiting('b', 'il', 'instagram', '2026-11-29T05:02:00Z'), waiting('a', 'il', 'facebook', '2026-11-29T05:02:00Z'), waiting('c', 'il', 'facebook', '2026-11-29T05:02:01Z'),
-      waiting('e', 'intl', 'instagram', '2026-11-29T05:02:00Z'), waiting('t', 'il', 'tiktok', '2026-11-29T05:02:00Z'),
-      waiting('s', 'il', 'facebook', '2026-11-29T05:02:00Z', { still_url: 'https://x.supabase.co/storage/v1/object/public/social-stills/il/1.jpg' }),
-      waiting('done', 'il', 'facebook', '2026-11-29T05:02:00Z'), waiting('new', 'il', 'facebook', '2026-12-06T05:02:00Z'),
-      waiting('has', 'intl', 'facebook', '2026-11-29T05:02:00Z', { video_image: 'gym-card', video_seq: 4 }),
-    ];
-    (actions[6] as unknown as { status: string }).status = 'approved';
-    const updates: Record<string, Record<string, unknown>> = {}; const when: string[] = [];
-    const n = await backfillLibraryImages({ updateAction: async (id: string, patch: Record<string, unknown>, w?: string) => { updates[id] = patch.payload as Record<string, unknown>; when.push(String(w)); } }, actions);
-    expect(n).toBe(4);
-    expect(Object.keys(updates).sort()).toEqual(['a', 'b', 'c', 'e']);
-    expect([updates.a.video_image, updates.b.video_image, updates.c.video_image]).toEqual(['cafe-card', 'beach-clean', 'hardware-card']);
-    expect([updates.a.video_seq, updates.b.video_seq, updates.c.video_seq]).toEqual([0, 1, 2]);
-    expect(updates.e).toMatchObject({ video_image: 'soccer-clean', video_seq: 5, market: 'intl', art: 'quote' });
-    expect(when.every((w) => w === 'proposed')).toBe(true);
-  });
-  it('a second look changes nothing (once)', async () => {
-    const a = waiting('a', 'il', 'facebook', '2026-11-29T05:02:00Z', { video_image: 'cafe-card', video_seq: 0 });
-    let calls = 0;
-    expect(await backfillLibraryImages({ updateAction: async () => { calls += 1; } }, [a])).toBe(0);
-    expect(calls).toBe(0);
+  it('a post without a library image (an older post, a stills ad) or an unknown key does not move the turn', () => {
+    expect(nextVideoImages([act('il'), act('il', 'nope'), act('il', 'hardware-card')], 'il', 1)).toEqual(['bbq-clean']);
   });
 });
 
 describe('a post carries its image; the publication sends it', () => {
   it('Facebook / Instagram posts carry the library image; a TikTok post (a video) does not', () => {
-    expect(postAction('k', 'w', ch('fb_il'), P, 0, { key: 'gym-card', seq: 4 }).payload).toMatchObject({ market: 'il', art: 'quote', video_image: 'gym-card', video_seq: 4 });
-    expect(postAction('k', 'w', ch('ig_intl'), { ...P, channel: 'ig_intl' }, 0, { key: 'gym-card', seq: 0 }).payload).toMatchObject({ video_image: 'gym-card' });
-    expect(postAction('k', 'w', ch('tt_il'), { ...P, channel: 'tt_il' }, 0, { key: 'gym-card', seq: 0 }).payload).not.toHaveProperty('video_image');
-    expect(postAction('k', 'w', ch('fb_il'), P, 0, { key: 'nope', seq: 0 }).payload).not.toHaveProperty('video_image');
+    expect(postAction('k', 'w', ch('fb_il'), P, 0, 'gym-card').payload).toMatchObject({ market: 'il', art: 'quote', video_image: 'gym-card' });
+    expect(postAction('k', 'w', ch('ig_intl'), { ...P, channel: 'ig_intl' }, 0, 'gym-card').payload).toMatchObject({ video_image: 'gym-card' });
+    expect(postAction('k', 'w', ch('tt_il'), { ...P, channel: 'tt_il' }, 0, 'gym-card').payload).not.toHaveProperty('video_image');
+    expect(postAction('k', 'w', ch('fb_il'), P, 0, 'nope').payload).not.toHaveProperty('video_image');
     expect(postAction('k', 'w', ch('fb_il'), P, 0).payload).not.toHaveProperty('video_image');
   });
   it('the image that goes out: a stills ad first, then the library image in the market\'s language, else the illustration of an older post', () => {
