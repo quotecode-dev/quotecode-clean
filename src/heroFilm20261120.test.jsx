@@ -36,8 +36,10 @@ describe('the original phone picture stays exactly as it is', () => {
       const size = fs.statSync(pub(g.film)).size;
       // Owner 2026-11-26: the film re-recorded from the simplified version in HD (720 px wide, was 360); the Owner chose the 8.7 MB
       // weight (1000 kb/s) over 11.4 / 13.1 MB. The limit keeps the film at that weight.
+      // Owner console 2026-11-29, typed: "מאשר לשחרר עד הלייב את סרטון הטלפון בכרטיס הפתיחה במסכים גדולים לפי הדמו, בעברית ובאנגלית, בלי
+      // שינוי בעמוד" - a new 34 s film of large full screens (no zoom), still 720 px wide, about 3.5-3.7 MB (the weight shown in the demo).
       expect(size).toBeLessThan(9 * 1024 * 1024);
-      expect(size).toBeGreaterThan(6 * 1024 * 1024); // HD, not the old 360 px film
+      expect(size).toBeGreaterThan(3 * 1024 * 1024); // HD 720 px, not the old 360 px film
       expect(fs.existsSync(pub(g.island))).toBe(true);
     }
   });
