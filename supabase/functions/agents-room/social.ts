@@ -32,6 +32,22 @@ export const CHANNELS: readonly Channel[] = Object.freeze([
 export const POSTS_PER_WEEK = CHANNELS.reduce((a, c) => a + c.perWeek, 0);
 // the eight guide illustrations (src/shared/articleArt.js ART_KEYS; social.test.ts pins the two lists equal), square copies in public/social/art
 export const ART_KEYS = Object.freeze(['pricing', 'quote', 'signature', 'measure', 'renovation', 'currency', 'followup', 'send']);
+// Owner console 2026-11-29, typed (L-22): "מאשר שינוי ב-L-22: כל פוסט חדש של מאמר יקבל את התמונה הבאה בתור מספריית התמונות מהסרטונים, בלי חזרה עד
+// שכולן שומשו, כולל העלאת הפונקציה לשרת ושחרור עד הלייב, בלי לפרסם שום פוסט". The library: a frame of each of our seven video scenes, with the
+// "10 free quotes" card or clean with the logo, one copy per language (public/social/video/<key>-<he|en>.jpg; src/shared/socialVideoImages.js
+// holds the same list, social.test.ts pins the two equal). A new Facebook / Instagram post takes the next one after the last used in its
+// market, so none repeats before all were used. A post of the stills folder keeps its own ad; a post made before this keeps its illustration.
+export const VIDEO_IMAGES = Object.freeze(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card', 'soccer-clean', 'barber-card',
+  'cafe-clean', 'beach-card', 'hardware-clean', 'bbq-card', 'gym-clean', 'soccer-card', 'barber-clean']);
+const IMAGE_LANG: Record<Market, string> = { il: 'he', intl: 'en' };
+export const videoImageUrl = (key: string, market: unknown): string | null =>
+  (VIDEO_IMAGES.includes(key) && (market === 'il' || market === 'intl') ? `${ORIGIN}/social/video/${key}-${IMAGE_LANG[market]}.jpg` : null);
+// the next `count` library images of a market: after the newest post of that market that has one (actions newest first, as recentActions reads them)
+export function nextVideoImages(actions: Action[], market: Market, count: number): string[] {
+  const last = actions.find((a) => a.action_type === 'social_post' && a.payload?.market === market && VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')));
+  let i = last ? VIDEO_IMAGES.indexOf(String(last.payload?.video_image)) + 1 : 0;
+  return Array.from({ length: Math.max(0, count) }, () => VIDEO_IMAGES[(i++) % VIDEO_IMAGES.length]);
+}
 const LIMITS: Record<Network, [number, number]> = { facebook: [80, 1200], instagram: [80, 1500], tiktok: [20, 300] };
 const NETWORK_HE: Record<Network, string> = { facebook: 'פייסבוק', instagram: 'אינסטגרם', tiktok: 'טיקטוק' };
 const NETWORK_EN: Record<Network, string> = { facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok' };
@@ -94,14 +110,15 @@ const normPost = (p: Partial<Post>): Post => ({
 });
 
 const firstLine = (s: string, n: number) => (s.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, n);
-export function postAction(key: string, week: string, c: Channel, p: Post, index: number) {
+export function postAction(key: string, week: string, c: Channel, p: Post, index: number, videoImage?: string) {
   const where = (he: boolean) => `${he ? NETWORK_HE[c.network] : NETWORK_EN[c.network]} ${c.market === 'il' ? (he ? 'ישראל' : 'Israel') : (he ? 'חו״ל' : 'international')}`;
   return {
     run_key: key, source: 'social' as const, kind: 'system' as const, action_type: 'social_post' as const,
     title_he: `פוסט ל${where(true)}: ${firstLine(p.text, 90)}`, title_en: `Post for ${where(false)}: ${firstLine(p.text, 90)}`,
     detail_he: null, detail_en: null,
     payload: { channel: c.id, network: c.network, market: c.market, accountOpen: c.accountOpen, text: p.text, hashtags: p.hashtags,
-      link: `${ORIGIN}${p.link_path}`, art: p.art, ...(c.network === 'tiktok' ? { video_script: p.video_script, video_scenes: p.video_scenes } : {}) },
+      link: `${ORIGIN}${p.link_path}`, art: p.art, ...(c.network === 'tiktok' ? { video_script: p.video_script, video_scenes: p.video_scenes } : {}),
+      ...(c.network !== 'tiktok' && videoImage && VIDEO_IMAGES.includes(videoImage) ? { video_image: videoImage } : {}) },
     dedupe_key: `social:${week}:${c.id}:${index}`, // the database's unique key enforces the week's count per account, even for two runs at once
   };
 }
@@ -193,13 +210,17 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
       if (r.refused) throw new Error(r.refused);
       if (!r.posts) throw new Error('ai_unavailable');
       const used = new Set<string>();
+      // Owner 2026-11-29 (L-22): the library images of the week, in turn per market (Facebook / Instagram posts; a TikTok post is a video)
+      const imageSlots = (m: Market) => slots.filter((s) => s.c.market === m && s.c.network !== 'tiktok').length;
+      const images: Record<Market, string[]> = { il: nextVideoImages(actions, 'il', imageSlots('il')), intl: nextVideoImages(actions, 'intl', imageSlots('intl')) };
       for (const s of slots) {
         const k = r.posts.findIndex((p, i) => !used.has(String(i)) && p.channel === s.c.id);
         if (k < 0) { dropped += 1; continue; }
         used.add(String(k));
         const p = r.posts[k];
         if (postErrors(p, s.c, paths).length) { dropped += 1; continue; }
-        if (await d.insertAction(postAction(key, week, s.c, p, s.index))) stored += 1;
+        const image = s.c.network === 'tiktok' ? undefined : images[s.c.market].shift();
+        if (await d.insertAction(postAction(key, week, s.c, p, s.index, image))) stored += 1;
       }
     }
     const findings: Finding[] = CHANNELS.map((c) => ({ level: 'good' as const,
@@ -236,7 +257,9 @@ export const TARGETS: Readonly<Record<string, Target>> = Object.freeze({
 export const imageUrl = (art: string) => `${ORIGIN}/social/art/${ART_KEYS.includes(art) ? art : 'quote'}.jpg`;
 // Owner console 2026-11-02 (the plan for Shira, "נשים לה בתיקיה"): a ready ad of the folder - only an address of our own public bucket
 const STILL_URL = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/social-stills\/(il|intl)\/[0-9a-f-]{36}\.jpg$/;
-export const postImage = (p: { art?: unknown; still_url?: unknown }) => (STILL_URL.test(String(p.still_url ?? '')) ? String(p.still_url) : imageUrl(String(p.art ?? '')));
+// Owner 2026-11-29 (L-22): a stills-folder ad first, then the post's library image (its market's language), else the illustration of older posts
+export const postImage = (p: { art?: unknown; still_url?: unknown; video_image?: unknown; market?: unknown }) => (STILL_URL.test(String(p.still_url ?? '')) ? String(p.still_url)
+  : (videoImageUrl(String(p.video_image ?? ''), p.market) ?? imageUrl(String(p.art ?? ''))));
 export const facebookMessage = (p: { text?: unknown; hashtags?: unknown; link?: unknown }) =>
   [String(p.text ?? ''), (Array.isArray(p.hashtags) ? p.hashtags : []).join(' '), String(p.link ?? '')].filter(Boolean).join('\n\n');
 // Instagram does not open links in a caption: the text and the hashtags only
@@ -338,6 +361,8 @@ export async function reviseSocial(d: StageDeps, a: Action, note: string, paths:
   if (!fresh || fresh.status !== 'proposed') return { ok: false, code: 'not_pending', cost: r.cost, tokens: r.tokens };
   // a still of the folder stays the post's image after a rewrite of its text
   const still = a.payload?.still_url ? { still_url: a.payload.still_url, still_id: a.payload.still_id } : {};
-  await d.updateAction(a.id, { title_he: next.title_he, title_en: next.title_en, payload: { ...next.payload, ...still, revisions: revisions + 1 } }, 'proposed');
+  // Owner 2026-11-29 (L-22): a library image stays the post's image after a rewrite of its text (the turn is not taken again)
+  const libraryImage = VIDEO_IMAGES.includes(String(a.payload?.video_image ?? '')) ? { video_image: String(a.payload?.video_image) } : {};
+  await d.updateAction(a.id, { title_he: next.title_he, title_en: next.title_en, payload: { ...next.payload, ...still, ...libraryImage, revisions: revisions + 1 } }, 'proposed');
   return { ok: true, cost: r.cost, tokens: r.tokens };
 }

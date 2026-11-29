@@ -210,3 +210,18 @@ describe('stage 2: a connected account (Owner 2026-10-27, "מאשר את שלב 
     expect(screen.getByTestId('social-publish-now-p8')).toBeTruthy();
   });
 });
+
+// Owner console 2026-11-29, typed (L-22): a new post shows and downloads its library image in its market's language; an older post its illustration
+describe('the library image on the screen (Owner 2026-11-29, L-22)', () => {
+  it('a post with a library image shows and downloads that image; the post without one keeps its illustration', async () => {
+    const withImage = (p, k) => ({ ...p, payload: { ...p.payload, video_image: k } });
+    invoke.mockResolvedValue({ data: { ...STATE, posts: [withImage(post('p1', 'fb_il', 'proposed'), 'gym-card'), withImage(post('p2', 'fb_intl', 'approved'), 'cafe-clean'), post('p4', 'ig_intl', 'proposed')] }, error: null });
+    render(<AdminSocialPosts isHebrew />);
+    await waitFor(() => expect(screen.getByTestId('social-posts')).toBeTruthy());
+    expect(screen.getByTestId('social-post-art-p1').getAttribute('src')).toBe('/social/video/gym-card-he.jpg');
+    expect(screen.getByTestId('social-post-art-p2').getAttribute('src')).toBe('/social/video/cafe-clean-en.jpg');
+    expect(screen.getByTestId('social-download-p2').getAttribute('href')).toBe('/social/video/cafe-clean-en.jpg');
+    expect(screen.getByTestId('social-download-p2').getAttribute('download')).toBe('tekango-cafe-clean.jpg');
+    expect(screen.getByTestId('social-post-art-p4').getAttribute('src')).toBe('/social/art/quote.jpg');
+  });
+});

@@ -951,6 +951,10 @@
     "interactive": 0,
     "markers": 0
   },
+  "src/shared/socialVideoImages.js": {
+    "interactive": 0,
+    "markers": 0
+  },
   "src/shared/supabase.js": {
     "interactive": 0,
     "markers": 0

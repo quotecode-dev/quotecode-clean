@@ -4,6 +4,7 @@
 // published. Every account is ONE market - an Israeli post is Hebrew right-to-left, an international post English left-to-right.
 // Reads / acts through the agents-room function (social_state / decide / revise / mark_done); the function checks the permission again.
 import { socialPostDigest } from '../../supabase/functions/_shared/socialPostDigest.js';
+import { VIDEO_IMAGES, videoImagePath } from '../shared/socialVideoImages';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../shared/supabase';
 import AdminScreenFrame from './AdminScreenFrame';
@@ -29,7 +30,9 @@ async function callFn(body) {
 
 // Owner console 2026-11-02 (the plan for Shira): a post of the stills folder shows and downloads its own ad
 const STILL = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/social-stills\//;
-const postImageOf = (p) => (STILL.test(String(p.still_url || '')) ? p.still_url : `/social/art/${p.art}.jpg`);
+// Owner console 2026-11-29 (L-22): a new post shows and downloads its library image (the same one the function publishes); older posts their illustration
+const postImageOf = (p) => (STILL.test(String(p.still_url || '')) ? p.still_url : (videoImagePath(p.video_image, p.market) || `/social/art/${p.art}.jpg`));
+const imageFileName = (p) => `tekango-${VIDEO_IMAGES.includes(String(p.video_image || '')) ? p.video_image : p.art}.jpg`;
 
 // Owner 2026-11-24 (L-22): a hashtag inside the post text keeps its # on the right side in either direction (its own isolate); the text itself
 // (textContent) does not change
@@ -191,7 +194,7 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
             {/* PRODUCT_TRUTH_DECORATIVE: copies the post (text, hashtags, link) to paste into the network */}
             <button type="button" className={auto ? 'av-btn' : 'av-btn av-primary'} onClick={() => onCopy(fullText(p), isHebrew ? 'הטקסט הועתק. הדביקו אותו ברשת.' : 'The text was copied. Paste it into the network.')} data-testid={`social-copy-${a.id}`}>{isHebrew ? 'העתקת הטקסט' : 'Copy the text'}</button>
             {/* PRODUCT_TRUTH_DECORATIVE: downloads the post's square image */}
-            <a className="av-btn" href={postImageOf(p)} download={`tekango-${p.art}.jpg`} data-testid={`social-download-${a.id}`}>{isHebrew ? 'הורדת התמונה' : 'Download the image'}</a>
+            <a className="av-btn" href={postImageOf(p)} download={imageFileName(p)} data-testid={`social-download-${a.id}`}>{isHebrew ? 'הורדת התמונה' : 'Download the image'}</a>
             {p.network === 'tiktok' && (
               /* PRODUCT_TRUTH_DECORATIVE: copies the TikTok script and the video tool prompts */
               <button type="button" className="av-btn" onClick={() => onCopy([p.video_script, ...(p.video_scenes || []).map((s, i) => `${i + 1}. ${s}`)].join('\n'), isHebrew ? 'התסריט הועתק.' : 'The script was copied.')} data-testid={`social-copy-script-${a.id}`}>{isHebrew ? 'העתקת התסריט' : 'Copy the script'}</button>
