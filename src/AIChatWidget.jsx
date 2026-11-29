@@ -1216,7 +1216,8 @@ export default function AIChatWidget({ isHebrew = true, isDashboard = false, cur
               {/* authenticated app (dashboard, region choice): the ONE canonical AI Chat icon (§51.15); public pages (the landing): the same TEKANGO
                   AI tile (Owner console 2026-10-23 (L-02 / L-11, law 45): the TEKANGO AI tile (a glowing head with "AI"); "להחליף גם בדפי הנחיתה") - it replaces the bubble + sparkle accent of the landing polish */}
               {/* Owner console 2026-11-20/21 (L-02 / L-11, law 45): the robot with the headset on the blue-teal tile (TekangoBotIcon) */}
-              {isDashboard ? <AiChatIcon size={20} rtl={isHebrew} /> : <TekangoBotIcon size={24} plain ink="#FFFFFF" face="#102444" />}
+              {/* Owner console 2026-11-29 (L-02 / L-11, typed): the launcher robot drawn 1.5x by a transform (layout box 24px - the button keeps its size) */}
+              {isDashboard ? <AiChatIcon size={20} rtl={isHebrew} /> : <TekangoBotIcon size={24} plain ink="#FFFFFF" face="#102444" style={{ transform: 'scale(1.5)' }} />}
               <span className="ai-btn-text" style={{ whiteSpace: 'nowrap' }}>{isHebrew ? 'צ׳אט AI' : 'AI Chat'}</span>
             </button>
           )}

@@ -615,6 +615,8 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
   // (the now-retired sidebar/topbar buttons), not new wording.
   // The ONE dispatcher of the existing AI-chat open event (header button on phones + the AI smart-quote menu choice).
   const openAiChat = () => window.dispatchEvent(new CustomEvent('open-proflow-ai-chat'));
+  // Owner console 2026-11-29 (L-02 / L-11, typed): "להגדיל רק את אייקון הצ׳אט ב-50% ... בלי שינוי בגודל הכפתור או בשום דבר אחר" - the robot below
+  // is drawn 1.5x by a transform; its layout box stays 22px, so the button keeps its size on every width.
   // PRODUCT_TRUTH_CAPABILITY: ai_chat
   const renderHeaderAIChatButton = () => (
     <button
@@ -626,7 +628,7 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
     >
       {/* Owner console 2026-11-20/21 (L-02 / L-11, law 45): the robot with the headset on the blue-teal tile (TekangoBotIcon) - replaces the 2026-10-23 AI head tile. */}
       {/* Owner 2026-11-24 (L-02 / L-11): the robot without the blue tile on the white header button - navy */}
-      <TekangoBotIcon size={22} plain ink="#102444" face="#FFFFFF" />
+      <TekangoBotIcon size={22} plain ink="#102444" face="#FFFFFF" style={{ transform: 'scale(1.5)' }} />
       <span>{isHebrew ? 'צ׳אט AI' : 'AI Chat'}</span>
     </button>
   );
