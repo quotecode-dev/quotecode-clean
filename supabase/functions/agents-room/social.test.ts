@@ -272,3 +272,32 @@ describe('the supervisor (L-22, Owner 2026-10-27 "מאשר את שניהם")', (
     expect((await handle({ action: 'decide', id: a.id, decision: 'reject' }, viewer, paths)).status).toBe(403);
   });
 });
+
+// Owner console 2026-11-29, typed (L-22): "מאשר שינוי ב-L-22: כל פוסט חדש של מאמר יקבל את התמונה הבאה בתור מספריית התמונות מהסרטונים, בלי חזרה עד
+// שכולן שומשו, כולל העלאת הפונקציה לשרת ושחרור עד הלייב, בלי לפרסם שום פוסט"
+describe('the library image of every new post (Owner 2026-11-29, L-22)', () => {
+  it('a week: each Facebook / Instagram post takes the next library image of its market, none twice; TikTok none; nothing is posted', async () => {
+    const d = deps();
+    await handle({ action: 'run', agent: 'social' }, d, paths);
+    const all = posts(d);
+    for (const m of ['il', 'intl']) {
+      const imgs = all.filter((a) => a.payload.market === m && a.payload.network !== 'tiktok').map((a) => a.payload.video_image);
+      expect(imgs.length).toBe(m === 'il' ? 3 : 5);
+      expect(new Set(imgs).size).toBe(imgs.length);
+      expect(imgs).toEqual(['cafe-card', 'beach-clean', 'hardware-card', 'bbq-clean', 'gym-card'].slice(0, imgs.length));
+    }
+    expect(all.filter((a) => a.payload.network === 'tiktok').every((a) => !('video_image' in a.payload))).toBe(true);
+    expect(d.publishSocial).not.toHaveBeenCalled();
+    expect(all.every((a) => a.status === 'proposed')).toBe(true);
+  });
+  it('a rewrite of the text keeps the post image (the turn is not taken again)', async () => {
+    const d = deps();
+    await handle({ action: 'run', agent: 'social' }, d, paths);
+    const a = posts(d).find((x) => x.payload.channel === 'ig_il')!;
+    const img = a.payload.video_image;
+    expect(img).toBeTruthy();
+    (d.complete as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ content: JSON.stringify({ posts: [post('ig_il', { text: `${HE} עכשיו גם עם מעקב צפייה.` })] }), promptTokens: 1000, completionTokens: 500 });
+    expect((await handle({ action: 'revise', id: a.id, note: 'להזכיר את מעקב הצפייה' }, d, paths)).body).toMatchObject({ ok: true, status: 'revised' });
+    expect(d.actions.get(a.id)!.payload.video_image).toBe(img);
+  });
+});
