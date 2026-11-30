@@ -1075,9 +1075,24 @@ async function metaIncident(d: StageDeps, channel: string, code: string): Promis
 async function publishNow(d: StageDeps, b: Record<string, unknown>): Promise<Out> {
   const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
   const channel = String(a?.payload?.channel ?? '');
-  if (!a || a.action_type !== 'social_post' || a.status !== 'approved' || !a.decided_at || !(await autoChannels(d)).includes(channel)
-    || (isTikTokChannel(channel) && !readTikTokOptions(a.payload?.tiktok_options))) {
+  if (!a || a.action_type !== 'social_post' || a.status !== 'approved' || !a.decided_at || !(await autoChannels(d)).includes(channel)) {
     return { status: 409, body: { ok: false, code: 'not_ready' } };
+  }
+  // tiktokfix1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: טופס הטיקטוק גם בפוסטי טיקטוק שכבר אושרו ומחכים לפרסום, כך ש"פרסום
+  // עכשיו" יפרסם עם הבחירות, כולל שחרור עד הלייב, ובדיקה בפוסט פרטי אחד מהם"): a TikTok post approved before its account was connected is
+  // published now with the Owner's TikTok choices sent with this press (checked against the account's creator info, kept on the post);
+  // without choices on the press or on the post nothing is published
+  let tiktokOptions: ReturnType<typeof readTikTokOptions> = null;
+  if (isTikTokChannel(channel)) {
+    const fresh = readTikTokOptions(b.tiktok);
+    tiktokOptions = fresh ?? readTikTokOptions(a.payload?.tiktok_options);
+    if (!tiktokOptions) return { status: 400, body: { ok: false, code: 'tiktok_options' } };
+    if (fresh) {
+      let info: CreatorInfo;
+      try { info = await d.tiktok!.creatorInfo(channel); } catch { return { status: 409, body: { ok: false, code: 'tiktok_unavailable' } }; }
+      const bad = tiktokOptionsError(fresh, info);
+      if (bad) return { status: 400, body: { ok: false, code: bad } };
+    }
   }
   const last = Date.parse(a.decided_at);
   const err = String(a.error ?? '');
@@ -1088,7 +1103,7 @@ async function publishNow(d: StageDeps, b: Record<string, unknown>): Promise<Out
   if ((err.startsWith('publish_unknown') || err.startsWith(CLAIM)) && b.confirm !== 'not_published') return { status: 409, body: { ok: false, code: 'publish_unknown' } };
   const at = new Date(Math.max(d.now().getTime(), last + 1)).toISOString();
   const claim = `${CLAIM}${crypto.randomUUID()}`;
-  await d.updateAction(a.id, { decided_at: at, error: claim }, 'approved', a.decided_at);
+  await d.updateAction(a.id, { decided_at: at, error: claim, ...(tiktokOptions ? { payload: { ...a.payload, tiktok_options: tiktokOptions } } : {}) }, 'approved', a.decided_at);
   return publishClaimed(d, a, channel, claim, 'not_ready');
 }
 

@@ -145,7 +145,7 @@ function TikTokConnect({ isHebrew, accounts, onConnect, busy, link }) {
   );
 }
 
-function TikTokPostForm({ a, p, isHebrew, off, onAct }) {
+function TikTokPostForm({ a, p, isHebrew, off, submit, label }) {
   const [creator, setCreator] = useState(null);
   const [failed, setFailed] = useState(false);
   const [privacy, setPrivacy] = useState('');
@@ -188,8 +188,8 @@ function TikTokPostForm({ a, p, isHebrew, off, onAct }) {
       <div>
         {/* PRODUCT_TRUTH_DECORATIVE: approves the post and publishes it to the connected TikTok account with exactly these choices */}
         <button type="button" className="av-btn av-primary" disabled={off || !ready}
-          onClick={() => onAct({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(p), tiktok: { privacy_level: privacy, allow_comment: comment, commercial, your_brand: yourBrand, branded } })}
-          data-testid={`social-tiktok-approve-${a.id}`}>{isHebrew ? 'מאשר ומפרסם לטיקטוק' : 'Approve and post to TikTok'}</button>
+          onClick={() => submit({ privacy_level: privacy, allow_comment: comment, commercial, your_brand: yourBrand, branded })}
+          data-testid={`social-tiktok-approve-${a.id}`}>{label}</button>
       </div>
     </div>
   );
@@ -248,7 +248,8 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
         )}
         {canPublish && a.status === 'proposed' && (
           <>
-            {auto && p.network === 'tiktok' && <TikTokPostForm a={a} p={p} isHebrew={isHebrew} off={off} onAct={onAct} />}
+            {auto && p.network === 'tiktok' && <TikTokPostForm a={a} p={p} isHebrew={isHebrew} off={off} label={isHebrew ? 'מאשר ומפרסם לטיקטוק' : 'Approve and post to TikTok'}
+              submit={(tiktok) => onAct({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(p), tiktok })} />}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
               {!(auto && p.network === 'tiktok') && (
                 /* PRODUCT_TRUTH_DECORATIVE: approves the post - it becomes ready to publish; nothing is posted by the system */
@@ -285,13 +286,19 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
           </div>
         )}
         {metrics !== undefined && <PostResults m={metrics} isHebrew={isHebrew} />}
+        {/* tiktokfix1130 (Owner 2026-11-30, L-22): a TikTok post approved before its account was connected - TikTok's form, then "publish now" with the choices */}
+        {canPublish && a.status === 'approved' && auto && p.network === 'tiktok' && (
+          <TikTokPostForm a={a} p={p} isHebrew={isHebrew} off={off}
+            label={unknown ? (isHebrew ? 'הפוסט לא פורסם, לפרסם עכשיו לטיקטוק' : 'It was not published - post to TikTok now') : (isHebrew ? 'פרסום עכשיו לטיקטוק' : 'Post to TikTok now')}
+            submit={(tiktok) => onAct({ action: 'publish_now', id: a.id, tiktok, ...(unknown ? { confirm: 'not_published' } : {}) })} />
+        )}
         {canPublish && a.status === 'approved' && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            {auto && !unknown && (
+            {auto && !unknown && p.network !== 'tiktok' && (
               /* PRODUCT_TRUTH_DECORATIVE: publishes the approved post now to its connected account (once - Owner 2026-10-27, "מאשר") */
               <button type="button" className="av-btn av-primary" disabled={off} onClick={() => onAct({ action: 'publish_now', id: a.id })} data-testid={`social-publish-now-${a.id}`}>{isHebrew ? 'פרסום עכשיו' : 'Publish now'}</button>
             )}
-            {auto && unknown && (
+            {auto && unknown && p.network !== 'tiktok' && (
               /* PRODUCT_TRUTH_DECORATIVE: the Owner checked the page and the post is not there - publishes it now (Codex F08) */
               <button type="button" className="av-btn av-primary" disabled={off} onClick={() => onAct({ action: 'publish_now', id: a.id, confirm: 'not_published' })} data-testid={`social-publish-confirmed-${a.id}`}>{isHebrew ? 'הפוסט לא פורסם, לפרסם עכשיו' : 'It was not published - publish now'}</button>
             )}
