@@ -20,6 +20,10 @@ import './adminV2.css';
 const NETWORK = { facebook: { he: 'פייסבוק', en: 'Facebook' }, instagram: { he: 'אינסטגרם', en: 'Instagram' }, tiktok: { he: 'טיקטוק', en: 'TikTok' } };
 const MARKET = { il: { he: 'ישראל · עברית', en: 'Israel · Hebrew' }, intl: { he: 'חו״ל · אנגלית', en: 'International · English' } };
 const N = ({ v }) => <bdi className="av-num">{v}</bdi>;
+// sched1130 (Owner 2026-11-30, L-22): the day of a post's publication time, in Israel (where the times are set)
+const DAY = { Sunday: { he: 'ראשון', en: 'Sunday' }, Monday: { he: 'שני', en: 'Monday' }, Tuesday: { he: 'שלישי', en: 'Tuesday' }, Wednesday: { he: 'רביעי', en: 'Wednesday' },
+  Thursday: { he: 'חמישי', en: 'Thursday' }, Friday: { he: 'שישי', en: 'Friday' }, Saturday: { he: 'שבת', en: 'Saturday' } };
+const israelWeekday = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'long' }).format(new Date(iso));
 
 async function callFn(body) {
   try {
@@ -220,6 +224,10 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
   const mk = MARKET[p.market] || MARKET.intl;
   const lang = p.market === 'il' ? 'he' : 'en';
   const off = !!busy;
+  // sched1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: פרסום מתוזמן של פוסטי פייסבוק ואינסטגרם בלי לחיצה ..."): a waiting Facebook /
+  // Instagram post of a connected account publishes by itself at its time, unless the Owner pressed "do not publish"
+  const waitingAuto = a.status === 'proposed' && auto && p.network !== 'tiktok';
+  const scheduled = waitingAuto && typeof p.publish_at === 'string' && !p.auto_off && !p.auto_hold;
   return (
     <li style={{ border: '1px solid #dfe7ea', borderRadius: 10, padding: 12, listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: 12 }} data-testid={`social-post-${a.id}`} data-status={a.status}>
       {/* Owner 2026-11-29 (L-22, typed: "תיקון תמונת הפוסט במסך הפוסטים בחדר הסוכנים כך שתהיה ריבועית ולא מתוחה בכל רוחב"): a fixed square, never stretched to the card's height */}
@@ -246,6 +254,15 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
             <ol lang="en" dir="ltr" style={{ margin: 0, paddingInlineStart: 20, fontSize: '0.85rem' }}>{(p.video_scenes || []).map((s) => <li key={s}>{s}</li>)}</ol>
           </details>
         )}
+        {scheduled && (
+          <div className="av-notice" style={{ marginTop: 8 }} data-testid={`social-scheduled-${a.id}`}>
+            {isHebrew ? <>יפורסם אוטומטית ביום {DAY[israelWeekday(p.publish_at)]?.he}, <bdi className="av-num" style={{ whiteSpace: 'nowrap' }}>{formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)}</bdi></>
+              : <>Publishes automatically on {DAY[israelWeekday(p.publish_at)]?.en}, <bdi className="av-num" style={{ whiteSpace: 'nowrap' }}>{formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)}</bdi></>}
+          </div>
+        )}
+        {waitingAuto && p.auto_off && <div className="av-muted" style={{ marginTop: 8, fontSize: '0.88rem' }} data-testid={`social-auto-off-${a.id}`}>{isHebrew ? 'הפרסום האוטומטי בוטל. הפוסט יתפרסם רק אם תאשרו אותו.' : 'The automatic publication was cancelled. The post is published only if you approve it.'}</div>}
+        {waitingAuto && p.auto_hold && <div className="av-notice av-bad" style={{ marginTop: 8 }} data-testid={`social-auto-hold-${a.id}`}>{isHebrew ? 'הפוסט לא פורסם במועד שלו, כי הדף שהוא מקשר אליו לא נפתח. אפשר לאשר ולפרסם אותו ידנית כשהדף חוזר.' : 'The post was not published at its time, because the page it links to did not open. You can approve and publish it by hand once the page is back.'}</div>}
+        {a.status === 'proposed' && auto && p.network === 'tiktok' && <div className="av-muted" style={{ marginTop: 8, fontSize: '0.88rem' }} data-testid={`social-tiktok-wait-${a.id}`}>{isHebrew ? 'מחכה לבחירות שלכם בטיקטוק. פוסט טיקטוק לא מתפרסם לבד.' : 'Waiting for your TikTok choices. A TikTok post is not published by itself.'}</div>}
         {canPublish && a.status === 'proposed' && (
           <>
             {auto && p.network === 'tiktok' && <TikTokPostForm a={a} p={p} isHebrew={isHebrew} off={off} label={isHebrew ? 'מאשר ומפרסם לטיקטוק' : 'Approve and post to TikTok'}
@@ -261,6 +278,10 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
               <button type="button" className="av-btn" disabled={off} onClick={() => { setRevising(!revising); setNote(''); }} data-testid={`social-revise-${a.id}`}>{isHebrew ? 'בקשת תיקון' : 'Ask for a change'}</button>
               {/* PRODUCT_TRUTH_DECORATIVE: rejects the post - it is never published */}
               <button type="button" className="av-btn" disabled={off} onClick={() => onAct({ action: 'decide', id: a.id, decision: 'reject' })} data-testid={`social-reject-${a.id}`}>{isHebrew ? 'לא עכשיו' : 'Not now'}</button>
+              {scheduled && (
+                /* PRODUCT_TRUTH_DECORATIVE: cancels the automatic publication at the post's time - it keeps waiting for a manual approval (sched1130) */
+                <button type="button" className="av-btn" disabled={off} onClick={() => onAct({ action: 'unschedule', id: a.id })} data-testid={`social-unschedule-${a.id}`}>{isHebrew ? 'לא לפרסם' : 'Do not publish'}</button>
+              )}
             </div>
             {revising && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'end', marginTop: 8 }}>
@@ -367,6 +388,7 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
       : r?.status === 'ready' && r?.publishError && body.action === 'publish_now' ? `${publishFailureText(r.publishError, isHebrew)} ${isHebrew ? 'הפוסט עדיין מחכה למטה.' : 'The post still waits below.'}`
       : r?.status === 'ready' && r?.publishError ? `${isHebrew ? 'אושר, אבל הפוסט לא פורסם.' : 'Approved, but the post was not published.'} ${publishFailureText(r.publishError, isHebrew)}`
       : r?.status === 'ready' ? (isHebrew ? 'אושר. הפוסט מוכן לפרסום למטה.' : 'Approved. The post is ready to publish below.')
+      : r?.status === 'unscheduled' ? (isHebrew ? 'הפוסט לא יתפרסם לבד. הוא נשאר ברשימה, ויתפרסם רק אם תאשרו אותו.' : 'The post will not publish by itself. It stays in the list and is published only if you approve it.')
       : r?.status === 'rejected' ? (isHebrew ? 'הוסר מהרשימה.' : 'Removed from the list.')
         : r?.status === 'revised' ? (isHebrew ? 'הפוסט תוקן. קראו אותו שוב.' : 'The post was revised. Read it again.')
           : (isHebrew ? 'סומן כפורסם.' : 'Marked as published.');
@@ -392,7 +414,10 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
                 : r?.code === 'publish_unknown' ? (isHebrew ? 'לא ברור אם הפוסט כבר פורסם. בדקו בדף, ואם הוא לא שם לחצו "הפוסט לא פורסם, לפרסם עכשיו".' : 'It is not clear whether the post was already published. Check the page; if it is not there, press "It was not published - publish now".')
         : (isHebrew ? 'הפעולה לא הושלמה. נסו שוב.' : 'The action did not complete. Try again.');
     // a failed or unknown publication is never shown as a success (Codex F10)
-    setNotice(r?.ok ? { good: !r.publishError, text: okText } : { good: false, text: failText });
+    // sched1130: "do not publish" answers in the post's own card (the cancelled line replaces the time) - no notice above the list, so
+    // nothing the Owner sees moves under the finger
+    if (r?.ok && r?.status === 'unscheduled') setNotice(null);
+    else setNotice(r?.ok ? { good: !r.publishError, text: okText } : { good: false, text: failText });
     load();
     return r;
   };

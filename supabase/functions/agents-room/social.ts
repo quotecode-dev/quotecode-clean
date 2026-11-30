@@ -12,6 +12,7 @@ import { weekStartDay, type StageDeps, type Action } from './manager.ts';
 import { isBudgetRefusal, isAmbiguous, AMBIGUOUS } from './aiBudget.ts';
 import { metricsSummary } from './socialReplies.ts';
 import { contentSummary } from './socialStats.ts';
+import { spreadTimes, takenDays, isScheduledNetwork } from './schedule.ts';
 
 export type Network = 'facebook' | 'instagram' | 'tiktok';
 export type Market = 'intl' | 'il';
@@ -145,7 +146,7 @@ const normPost = (p: Partial<Post>): Post => ({
 });
 
 const firstLine = (s: string, n: number) => (s.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, n);
-export function postAction(key: string, week: string, c: Channel, p: Post, index: number, videoImage?: LibraryImage) {
+export function postAction(key: string, week: string, c: Channel, p: Post, index: number, videoImage?: LibraryImage, publishAt?: string) {
   const where = (he: boolean) => `${he ? NETWORK_HE[c.network] : NETWORK_EN[c.network]} ${c.market === 'il' ? (he ? 'ישראל' : 'Israel') : (he ? 'חו״ל' : 'international')}`;
   return {
     run_key: key, source: 'social' as const, kind: 'system' as const, action_type: 'social_post' as const,
@@ -153,7 +154,9 @@ export function postAction(key: string, week: string, c: Channel, p: Post, index
     detail_he: null, detail_en: null,
     payload: { channel: c.id, network: c.network, market: c.market, accountOpen: c.accountOpen, text: p.text, hashtags: p.hashtags,
       link: `${ORIGIN}${p.link_path}`, art: p.art, ...(c.network === 'tiktok' ? { video_script: p.video_script, video_scenes: p.video_scenes } : {}),
-      ...(videoImage && VIDEO_IMAGES.includes(videoImage.key) && Number.isInteger(videoImage.seq) ? { video_image: videoImage.key, video_seq: videoImage.seq } : {}) },
+      ...(videoImage && VIDEO_IMAGES.includes(videoImage.key) && Number.isInteger(videoImage.seq) ? { video_image: videoImage.key, video_seq: videoImage.seq } : {}),
+      // sched1130 (Owner 2026-11-30, L-22): a Facebook / Instagram post of a connected account publishes by itself at its time (schedule.ts)
+      ...(publishAt && c.network !== 'tiktok' ? { publish_at: publishAt } : {}) },
     dedupe_key: `social:${week}:${c.id}:${index}`, // the database's unique key enforces the week's count per account, even for two runs at once
   };
 }
@@ -229,7 +232,7 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
     const thisWeek = (c: Channel) => actions.filter((a) => a.action_type === 'social_post' && a.payload?.channel === c.id && israelParts(new Date(a.created_at)).day >= week).length;
     const slots: { c: Channel; index: number }[] = [];
     for (const c of CHANNELS) for (let i = thisWeek(c); i < c.perWeek; i += 1) slots.push({ c, index: i });
-    let stored = 0; let dropped = 0;
+    let stored = 0; let dropped = 0; let scheduled = 0;
     if (slots.length) {
       const messages = [
         { role: 'system', content: systemPrompt(slots.map((s) => s.c)) },
@@ -248,6 +251,16 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
       // Owner 2026-11-29 (L-22): the library images of the week, in turn per market - every post, TikTok too (Owner line of ttimg1129)
       const imageSlots = (m: Market) => slots.filter((s) => s.c.market === m).length;
       const images: Record<Market, LibraryImage[]> = { il: nextVideoImages(actions, 'il', imageSlots('il')), intl: nextVideoImages(actions, 'intl', imageSlots('intl')) };
+      // sched1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: פרסום מתוזמן של פוסטי פייסבוק ואינסטגרם בלי לחיצה - לכל פוסט מועד (בארץ
+      // ראשון-חמישי 19:00, בחו"ל שני-שישי 16:00 שעון ישראל) ..."): the week's times of every connected Facebook / Instagram account, spread
+      // over its market's days; TikTok gets none (the one press with TikTok's form stays)
+      const connected = d.connectedChannels();
+      const taken = takenDays(d.socialPosts ? await d.socialPosts() : actions);
+      const times: Record<string, string[]> = {};
+      for (const c of CHANNELS) {
+        if (!isScheduledNetwork({ network: c.network }) || !connected.includes(c.id)) continue;
+        times[c.id] = spreadTimes(c.id, c.market, slots.filter((s) => s.c.id === c.id).length, now, taken);
+      }
       for (const s of slots) {
         const k = r.posts.findIndex((p, i) => !used.has(String(i)) && p.channel === s.c.id);
         if (k < 0) { dropped += 1; continue; }
@@ -255,16 +268,21 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
         const p = r.posts[k];
         if (postErrors(p, s.c, paths).length) { dropped += 1; continue; }
         const image = images[s.c.market].shift();
-        if (await d.insertAction(postAction(key, week, s.c, p, s.index, image))) stored += 1;
+        const publishAt = times[s.c.id]?.shift();
+        if (await d.insertAction(postAction(key, week, s.c, p, s.index, image, publishAt))) { stored += 1; if (publishAt) scheduled += 1; }
       }
     }
     const findings: Finding[] = CHANNELS.map((c) => ({ level: 'good' as const,
       he: `${NETWORK_HE[c.network]} ${c.market === 'il' ? 'ישראל' : 'חו״ל'}: ${c.perWeek} בשבוע${c.accountOpen ? '' : ' (החשבון עוד לא נפתח)'}`,
       en: `${NETWORK_EN[c.network]} ${c.market === 'il' ? 'Israel' : 'international'}: ${c.perWeek} a week${c.accountOpen ? '' : ' (the account is not open yet)'}` }));
     if (dropped) findings.push({ level: 'warn', he: `${dropped} פוסטים לא עברו את בדיקות השפה והשוק ולא נשמרו`, en: `${dropped} posts failed the language and market checks and were not stored` });
-    const summaryHe = !slots.length ? 'הפוסטים של השבוע כבר הוכנו. ההכנה הבאה ביום ראשון.' : `הוכנו ${stored} פוסטים לשבוע הזה, והם מחכים לאישורכם אצל מנהלת הסוכנים.`;
-    const summaryEn = !slots.length ? 'This week\'s posts were already prepared. The next ones come on Sunday.' : `${stored} posts were prepared for this week and wait for your approval at the agents manager.`;
-    const result: Result = { summaryHe, summaryEn, findings, data: { week, slots: slots.length, stored, dropped }, costUsd: cost, tokens };
+    const summaryHe = !slots.length ? 'הפוסטים של השבוע כבר הוכנו. ההכנה הבאה ביום ראשון.'
+      : !scheduled ? `הוכנו ${stored} פוסטים לשבוע הזה, והם מחכים לאישורכם אצל מנהלת הסוכנים.`
+        : `הוכנו ${stored} פוסטים לשבוע הזה. ${scheduled} פוסטים לפייסבוק ולאינסטגרם יתפרסמו לבד במועד שלהם, והשאר מחכים לכם אצל מנהלת הסוכנים.`;
+    const summaryEn = !slots.length ? 'This week\'s posts were already prepared. The next ones come on Sunday.'
+      : !scheduled ? `${stored} posts were prepared for this week and wait for your approval at the agents manager.`
+        : `${stored} posts were prepared for this week. ${scheduled} Facebook and Instagram posts will publish by themselves at their times; the rest wait for you at the agents manager.`;
+    const result: Result = { summaryHe, summaryEn, findings, data: { week, slots: slots.length, stored, dropped, scheduled }, costUsd: cost, tokens };
     await d.finish(id, { status: 'done', finished_at: d.now().toISOString(), summary: summaryHe, findings, data: { ...result.data, summaryEn }, ai_cost_usd: cost, tokens });
     return { status: 'done', id, result };
   } catch (e) {
@@ -399,6 +417,9 @@ export async function reviseSocial(d: StageDeps, a: Action, note: string, paths:
   // Owner 2026-11-29 (L-22): a library image stays the post's image after a rewrite of its text (the turn is not taken again)
   const libraryImage = VIDEO_IMAGES.includes(String(a.payload?.video_image ?? ''))
     ? { video_image: String(a.payload?.video_image), ...(Number.isInteger(a.payload?.video_seq) ? { video_seq: a.payload?.video_seq } : {}) } : {};
-  await d.updateAction(a.id, { title_he: next.title_he, title_en: next.title_en, payload: { ...next.payload, ...still, ...libraryImage, revisions: revisions + 1 } }, 'proposed');
+  // sched1130 (Owner 2026-11-30, L-22): a rewrite keeps the post's time and the Owner's "do not publish" (read after the rewrite, so a press
+  // made meanwhile is kept)
+  const schedule = Object.fromEntries((['publish_at', 'auto_off', 'auto_hold'] as const).filter((k) => fresh.payload?.[k] !== undefined && fresh.payload?.[k] !== null).map((k) => [k, fresh.payload[k]]));
+  await d.updateAction(a.id, { title_he: next.title_he, title_en: next.title_en, payload: { ...next.payload, ...still, ...libraryImage, ...schedule, revisions: revisions + 1 } }, 'proposed');
   return { ok: true, cost: r.cost, tokens: r.tokens };
 }

@@ -18,6 +18,7 @@ import {
 import { parseServiceAccount, API, SITE_URL, TOKEN_URL, ORIGIN } from '../search-console/lib.ts';
 import { runSocial, reviseSocial, openSocialSlots, TARGETS, backfillLibraryImages } from './social.ts';
 import { isTikTokChannel, readTikTokOptions, tiktokOptionsError, type TikTokChannel, type CreatorInfo } from './tiktok.ts';
+import { fillTimes, takenDays, isScheduledNetwork, israelWhen } from './schedule.ts';
 // Codex release 9 (Owner console 2026-10-30, continuous work + "מאשר את השמות מאיה ועומר לסוכנים החדשים"): Maya (Customer Success), Omer
 // (the daily LIVE check, run on GitHub - its result comes back through the live-check function) and the manager's "Run now" chain
 import { scanAndDraft, sendApproved, type CsDeps, type Signal } from './customerSuccess.ts';
@@ -87,6 +88,8 @@ export interface StageDeps extends Deps, Partial<Omit<CsDeps, 'now'>>,
   profiles(): Promise<Profile[]>;
   setProfile(agent: AnyAgent, nameHe: string, nameEn: string): Promise<void>;
   recentActions(): Promise<Action[]>; // the last 60 days, newest first
+  // sched1130 (Owner 2026-11-30, L-22): the social posts of the last 60 days on their own (the scheduled publication never misses one)
+  socialPosts?(): Promise<Action[]>;
   insertAction(a: NewAction): Promise<string | null>; // null = the dedupe key exists (already done)
   // whenStatus: write only while the action still has that status (a decision taken meanwhile wins - the review of 2026-10-27)
   // whenDecidedAt: also only while its decision time is still the one read (a "publish now" claim - never two publications);
@@ -631,7 +634,8 @@ export async function decide(d: StageDeps, b: { id?: unknown; decision?: unknown
     await d.updateAction(a.id, { status: 'approved', decided_at: at, ...(connected ? { error: claim } : {}), ...(tiktokOptions ? { payload: { ...a.payload, tiktok_options: tiktokOptions } } : {}) }, 'proposed');
     // a rewrite that landed between the read and the claim: the post goes back to waiting, nothing is published
     const held = await d.getAction(a.id);
-    if (held && socialPostDigest(held.payload) !== seen) {
+    // sched1130: only this request's own claim is given back (the hourly publication may hold the post now)
+    if (held && socialPostDigest(held.payload) !== seen && (!connected || held.error === claim)) {
       await d.updateAction(a.id, { status: 'proposed', decided_at: null, error: null }, 'approved');
       return { status: 409, body: { ok: false, code: 'post_changed' } };
     }
@@ -1001,6 +1005,8 @@ async function socialState(d: StageDeps): Promise<Out> {
   // Owner console 2026-11-29 (L-22, typed: "מאשר לתת לשבעת הפוסטים שמחכים לאישור תמונות מספריית הסרטונים בתור ..." + "זה יותר מ 7"): the posts that
   // were already waiting get their library images once, before the list is read (social.ts backfillLibraryImages)
   await backfillLibraryImages(d, await d.recentActions());
+  // sched1130 (Owner 2026-11-30, L-22): the Facebook / Instagram posts that were already waiting get their publication times once
+  await scheduleWaiting(d, await socialPostsOf(d));
   const posts = (await d.recentActions()).filter((a) => a.action_type === 'social_post').slice(0, 60);
   const profile = (await d.profiles()).find((p) => p.agent === 'social') ?? null;
   // Codex release 8: the replies waiting / handled (30 days) and the results of the published posts
@@ -1068,6 +1074,126 @@ async function metaIncident(d: StageDeps, channel: string, code: string): Promis
     [`פוסט שאישרתם ל${where} לא פורסם.`, '', metaReasonHe(code), '', `מסך הרשתות בניהול: https://www.tekango.com/dashboard?view=admin&section=social`].join('\n'),
     `tekango-agents/v1/meta/${t.tokenEnv}/${code}/${day}`).catch(() => false);
   await d.updateAction(aid, { status: sent ? 'done' : 'failed', done_at: nowIso(d), error: sent ? null : 'mail_failed' });
+}
+
+// ---------------------------------------------------------------- scheduled publication (sched1130)
+// Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: פרסום מתוזמן של פוסטי פייסבוק ואינסטגרם בלי לחיצה - לכל פוסט מועד (בארץ ראשון-חמישי
+// 19:00, בחו"ל שני-שישי 16:00 שעון ישראל), פרסום אוטומטי במועד, כפתור "לא לפרסם", מועדים גם לפוסטים שמחכים עכשיו, טיקטוק נשאר עם לחיצה אחת,
+// כולל שחרור עד הלייב". A waiting Facebook / Instagram post of a connected account publishes by itself at its time (payload.publish_at,
+// schedule.ts); the Owner may still publish it at once, ask for a change, choose "not now", or press "do not publish" (payload.auto_off -
+// it then waits for a manual approval). Before the publication the page it links to must open (else payload.auto_hold). A post that was
+// not published is never tried again by itself: it stays in the list with the reason, and the Owner gets an email.
+export const DUE_PER_RUN = 3; // at most 2 posts share a time (Facebook + Instagram of one market); the rest wait for the next hourly run
+export const LATE_MS = 3 * 3_600_000; // a post found more than 3 hours after its time (the cron or the site was down) gets a new time
+const scheduledWaiting = (a: Action | null) => !!a && a.action_type === 'social_post' && a.status === 'proposed' && isScheduledNetwork(a.payload) && !a.payload?.auto_off && !a.payload?.auto_hold;
+// the social posts of the last 60 days on their own (the shared action list is only the newest 100 of every kind)
+const socialPostsOf = async (d: StageDeps): Promise<Action[]> => (d.socialPosts ? await d.socialPosts() : (await d.recentActions()).filter((a) => a.action_type === 'social_post'));
+// one key merged into the post as it is NOW (a rewrite that landed meanwhile is kept); only while it still waits
+async function patchWaiting(d: StageDeps, id: string, patch: Record<string, unknown>): Promise<Action | null> {
+  const now = await d.getAction(id);
+  if (!now || now.status !== 'proposed') return null;
+  await d.updateAction(id, { payload: { ...now.payload, ...patch } }, 'proposed');
+  return d.getAction(id);
+}
+
+// the posts that were already waiting get their times once - each account's posts one by one from tomorrow (oldest first)
+export async function scheduleWaiting(d: StageDeps, posts: Action[]): Promise<number> {
+  const connected = d.connectedChannels();
+  const open = posts.filter((a) => scheduledWaiting(a) && typeof a.payload?.publish_at !== 'string' && connected.includes(String(a.payload?.channel ?? ''))).reverse();
+  if (!open.length) return 0;
+  const taken = takenDays(posts);
+  let n = 0;
+  for (const channel of [...new Set(open.map((a) => String(a.payload.channel)))]) {
+    const mine = open.filter((a) => a.payload.channel === channel);
+    const times = fillTimes(channel, mine[0].payload.market, mine.length, d.now(), taken);
+    for (const [i, a] of mine.entries()) if (await patchWaiting(d, a.id, { publish_at: times[i] })) n += 1;
+  }
+  return n;
+}
+
+const SCHEDULED_REASON_HE: Record<string, string> = {
+  link_unavailable: 'הדף שהפוסט מקשר אליו לא נפתח, ולכן הפוסט לא פורסם.',
+  publish_unknown: 'לא התקבלה תשובה ברורה מהרשת, ולכן לא ברור אם הפוסט פורסם. בדקו בדף לפני שמפרסמים שוב, כדי שלא יופיע פעמיים.',
+};
+async function scheduledFailureMail(d: StageDeps, a: Action, reason: string, code = ''): Promise<boolean> {
+  const where = CHANNEL_HE[String(a.payload?.channel ?? '')] ?? String(a.payload?.channel ?? '');
+  const when = typeof a.payload?.publish_at === 'string' ? israelWhen(a.payload.publish_at) : '';
+  const why = SCHEDULED_REASON_HE[reason] ?? (/^meta_/.test(code) ? metaReasonHe(code) : `הרשת דחתה את הפרסום (${code || reason}).`);
+  return d.mailOwner(`פוסט מתוזמן ל${where} לא פורסם - TEKANGO`,
+    [`הפוסט ל${where} שהיה אמור להתפרסם ב-${when} לא פורסם.`, '', why, '', 'הפוסט נשאר ברשימה, ואפשר לפרסם אותו ידנית.', '',
+      'מסך הרשתות בניהול: https://www.tekango.com/dashboard?view=admin&section=social'].join('\n'),
+    `tekango-agents/v1/scheduled/${a.id}`).catch(() => false);
+}
+
+async function publishScheduled(d: StageDeps, listed: Action): Promise<{ id: string; status: string; code?: string }> {
+  // read again right before: a "do not publish", an approval or a rewrite made since the list was read wins
+  const a = await d.getAction(listed.id);
+  if (!scheduledWaiting(a) || typeof a!.payload?.publish_at !== 'string' || Date.parse(a!.payload.publish_at) > d.now().getTime()) return { id: listed.id, status: 'skipped' };
+  const channel = String(a!.payload?.channel ?? '');
+  const link = String(a!.payload?.link ?? '');
+  if (link.startsWith(`${ORIGIN}/`) && !(await d.pageHtml(link))) {
+    const held = await patchWaiting(d, a!.id, { auto_hold: 'link_unavailable' });
+    if (held?.payload?.auto_hold === 'link_unavailable') await scheduledFailureMail(d, a!, 'link_unavailable');
+    return { id: a!.id, status: 'held', code: 'link_unavailable' };
+  }
+  // the same claim as the Owner's approval: only the request whose claim is stored publishes, never twice (an Owner's press meanwhile wins)
+  const claim = `${CLAIM}${crypto.randomUUID()}`;
+  await d.updateAction(a!.id, { status: 'approved', decided_at: nowIso(d), error: claim }, 'proposed');
+  const won = await d.getAction(a!.id);
+  if (won && won.error === claim && (won.payload?.auto_off || won.payload?.auto_hold)) {
+    // "do not publish" landed between the read and the claim: the claim is given back, nothing is published
+    await d.updateAction(a!.id, { status: 'proposed', decided_at: null, error: null }, 'approved');
+    return { id: a!.id, status: 'skipped' };
+  }
+  const r = await publishClaimed(d, a!, channel, claim, 'not_pending');
+  const status = String(r.body.status ?? r.body.code ?? 'failed');
+  if (status === 'ready' || status === 'unknown') {
+    const error = String(r.body.publishError ?? '');
+    const code = error.replace(/^publish_(failed|unknown): /, '');
+    // a definite Meta refusal already mailed the Owner once a day per account and reason (metaIncident)
+    if (!(status === 'ready' && /^meta_/.test(code))) await scheduledFailureMail(d, a!, status === 'unknown' ? 'publish_unknown' : 'publish_failed', code);
+    return { id: a!.id, status: status === 'ready' ? 'failed' : 'unknown', code };
+  }
+  return { id: a!.id, status };
+}
+
+// the hourly site cron: the waiting posts get their times, a post found long after its time gets a new one (the days and the one-a-day rule
+// stay), then the posts whose time came are published (the earliest first)
+export async function publishDue(d: StageDeps): Promise<Out> {
+  const scheduled = await scheduleWaiting(d, await socialPostsOf(d));
+  const connected = d.connectedChannels();
+  const now = d.now().getTime();
+  const posts = await socialPostsOf(d);
+  const dueAll = posts.filter((a) => scheduledWaiting(a) && connected.includes(String(a.payload?.channel ?? ''))
+    && typeof a.payload?.publish_at === 'string' && Date.parse(a.payload.publish_at) <= now)
+    .sort((x, y) => Date.parse(String(x.payload.publish_at)) - Date.parse(String(y.payload.publish_at)));
+  const late = dueAll.filter((x) => now - Date.parse(String(x.payload.publish_at)) > LATE_MS);
+  const due = dueAll.filter((x) => !late.includes(x)).slice(0, DUE_PER_RUN);
+  let retimed = 0;
+  const taken = takenDays(posts);
+  for (const a of late) {
+    if (await patchWaiting(d, a.id, { publish_at: fillTimes(String(a.payload.channel), a.payload.market, 1, d.now(), taken)[0] })) retimed += 1;
+  }
+  const results: { id: string; status: string; code?: string }[] = [];
+  for (const a of due) {
+    results.push(await publishScheduled(d, a).catch(async () => {
+      // stopped half-way: never tried again by itself (the claim stays) - the Owner is told when it was claimed
+      const now2 = await d.getAction(a.id).catch(() => null);
+      if (now2?.status === 'approved') await scheduledFailureMail(d, a, 'publish_unknown');
+      return { id: a.id, status: 'failed', code: 'error' };
+    }));
+  }
+  const count = (s: string) => results.filter((x) => x.status === s).length;
+  return { status: 200, body: { ok: true, scheduled, retimed, due: due.length, published: count('published'), held: count('held'), failed: count('failed') + count('unknown'), results } };
+}
+
+// "do not publish": the post keeps waiting, now for a manual approval only
+async function unschedule(d: StageDeps, b: Record<string, unknown>): Promise<Out> {
+  const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
+  if (!a || !scheduledWaiting(a) || typeof a.payload?.publish_at !== 'string') return { status: 409, body: { ok: false, code: 'not_pending' } };
+  const fresh = await patchWaiting(d, a.id, { auto_off: true });
+  if (!fresh || fresh.status !== 'proposed' || fresh.payload?.auto_off !== true) return { status: 409, body: { ok: false, code: 'not_pending' } };
+  return { status: 200, body: { ok: true, status: 'unscheduled' } };
 }
 
 // "publish now" (Owner 2026-10-27, "מאשר"): an approved post of a connected account that was not published - the claim is written only
@@ -1144,7 +1270,7 @@ export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Pr
     if (b.action === 'social_state') return (await d.can('social.view')) ? socialState(d) : forbidden;
     if (b.action === 'still_upload') return (await d.can('social.view')) && (await d.can('social.publish')) ? stillUpload(d, b) : forbidden;
     if (TIKTOK_ACTIONS.includes(String(b.action))) return (await d.can('social.view')) && (await d.can('social.publish')) ? tiktokAction(d, b) : forbidden;
-    if (b.action === 'decide' || b.action === 'revise' || b.action === 'mark_done' || b.action === 'publish_now') {
+    if (b.action === 'decide' || b.action === 'revise' || b.action === 'mark_done' || b.action === 'publish_now' || b.action === 'unschedule') {
       // both permissions, checked before anything is read (the review of 2026-10-27)
       if (!(await d.can('social.view')) || !(await d.can('social.publish'))) return forbidden;
       const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
@@ -1152,6 +1278,7 @@ export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Pr
       if (b.action === 'decide') return decide(d, b, await sitemapPaths());
       if (b.action === 'revise') return revise(d, b, await sitemapPaths());
       if (b.action === 'publish_now') return publishNow(d, b);
+      if (b.action === 'unschedule') return unschedule(d, b);
       return markDone(d, b);
     }
     return forbidden;
@@ -1257,6 +1384,11 @@ export async function handle(body: unknown, d: StageDeps, sitemapPaths: () => Pr
       });
     case 'publish_now':
       return adminOnly(() => publishNow(d, b));
+    // sched1130 (Owner 2026-11-30, L-22): "do not publish" (the Owner; a supervisor with both social permissions above), and the hourly site cron
+    case 'unschedule':
+      return adminOnly(() => unschedule(d, b));
+    case 'publish_due':
+      return who === 'cron' ? publishDue(d) : forbidden;
     // 20261029000000 (Codex F22): a published article whose site rebuild did not start is rebuilt again (no second approval)
     case 'redeploy':
       return adminOnly(async () => {

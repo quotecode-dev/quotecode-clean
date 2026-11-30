@@ -315,3 +315,57 @@ describe('TikTok automatic posting on the screen (Owner 2026-11-30, L-22)', () =
   });
 });
 
+
+// sched1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: פרסום מתוזמן של פוסטי פייסבוק ואינסטגרם בלי לחיצה - לכל פוסט מועד ...,
+// כפתור "לא לפרסם" ... טיקטוק נשאר עם לחיצה אחת ..."): the time of a waiting post, "do not publish", a held post and the TikTok reminder
+describe('the scheduled publication (sched1130)', () => {
+  const SCHED = { ...STATE, autoChannels: ['fb_il', 'fb_intl', 'ig_il', 'tt_il'], posts: [
+    post('s1', 'fb_il', 'proposed', { payload: { ...post('x', 'fb_il', 'proposed').payload, publish_at: '2026-12-01T17:00:00Z' } }),
+    post('s2', 'fb_intl', 'proposed', { payload: { ...post('x', 'fb_intl', 'proposed').payload, publish_at: '2026-12-02T14:00:00Z', auto_off: true } }),
+    post('s3', 'ig_il', 'proposed', { payload: { ...post('x', 'ig_il', 'proposed').payload, publish_at: '2026-12-01T17:00:00Z', auto_hold: 'link_unavailable' } }),
+    post('s4', 'tt_il', 'proposed'),
+    post('s5', 'ig_intl', 'proposed', { payload: { ...post('x', 'ig_intl', 'proposed').payload, publish_at: '2026-12-03T14:00:00Z' } }),
+  ] };
+  const answer = (over = {}) => async (_name, opts) => { const body = opts?.body || {}; return { data: body.action === 'social_state' ? SCHED : body.action === 'tiktok_creator_info' ? { ok: false } : { ok: true, status: 'unscheduled', ...over }, error: null }; };
+  it.each([[true], [false]])('isHebrew=%s: the day and hour of a scheduled post; cancelled, held and TikTok posts say so; an unconnected account shows no time', async (isHebrew) => {
+    invoke.mockImplementation(answer());
+    render(<AdminSocialPosts isHebrew={isHebrew} />);
+    await screen.findByTestId('social-posts');
+    const line = screen.getByTestId('social-scheduled-s1').textContent;
+    expect(line).toContain(isHebrew ? 'יפורסם אוטומטית ביום שלישי' : 'Publishes automatically on Tuesday');
+    expect(line).toContain('01/12/2026');
+    expect(line).toContain('19:00');
+    expect(screen.getByTestId('social-unschedule-s1').textContent).toBe(isHebrew ? 'לא לפרסם' : 'Do not publish');
+    expect(screen.getByTestId('social-auto-off-s2').textContent).toBe(isHebrew ? 'הפרסום האוטומטי בוטל. הפוסט יתפרסם רק אם תאשרו אותו.' : 'The automatic publication was cancelled. The post is published only if you approve it.');
+    expect(screen.queryByTestId('social-scheduled-s2')).toBeNull();
+    expect(screen.queryByTestId('social-unschedule-s2')).toBeNull();
+    expect(screen.getByTestId('social-auto-hold-s3').textContent).toContain(isHebrew ? 'הדף שהוא מקשר אליו לא נפתח' : 'the page it links to did not open');
+    expect(screen.getByTestId('social-tiktok-wait-s4').textContent).toBe(isHebrew ? 'מחכה לבחירות שלכם בטיקטוק. פוסט טיקטוק לא מתפרסם לבד.' : 'Waiting for your TikTok choices. A TikTok post is not published by itself.');
+    expect(screen.queryByTestId('social-scheduled-s5')).toBeNull(); // ig_intl is not connected here
+    expect(screen.getByTestId('social-approve-s1')).toBeTruthy(); // it can still be published at once
+  });
+  it('"do not publish" sends the action; the answer is in the card of the post itself (no notice above the list moves it)', async () => {
+    let off = false;
+    invoke.mockImplementation(async (_n, opts) => {
+      const body = opts?.body || {};
+      if (body.action === 'unschedule') { off = true; return { data: { ok: true, status: 'unscheduled' }, error: null }; }
+      const posts = SCHED.posts.map((x) => (x.id === 's1' && off ? { ...x, payload: { ...x.payload, auto_off: true } } : x));
+      return { data: body.action === 'social_state' ? { ...SCHED, posts } : { ok: false }, error: null };
+    });
+    render(<AdminSocialPosts isHebrew />);
+    await screen.findByTestId('social-posts');
+    fireEvent.click(screen.getByTestId('social-unschedule-s1'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('agents-room', { body: { action: 'unschedule', id: 's1' } }));
+    await waitFor(() => expect(screen.getByTestId('social-auto-off-s1')).toBeTruthy());
+    expect(screen.queryByTestId('social-posts-notice')).toBeNull();
+    expect(screen.queryByTestId('social-scheduled-s1')).toBeNull();
+    expect(screen.queryByTestId('social-unschedule-s1')).toBeNull();
+  });
+  it('a supervisor without the publish permission sees the time but no button', async () => {
+    invoke.mockImplementation(async (_n, opts) => ({ data: opts?.body?.action === 'social_state' ? { ...SCHED, canPublish: false } : { ok: false }, error: null }));
+    render(<AdminSocialPosts isHebrew />);
+    await screen.findByTestId('social-posts');
+    expect(screen.getByTestId('social-scheduled-s1')).toBeTruthy();
+    expect(screen.queryByTestId('social-unschedule-s1')).toBeNull();
+  });
+});

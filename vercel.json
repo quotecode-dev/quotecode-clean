@@ -173,6 +173,10 @@
     {
       "path": "/api/customer-notices",
       "schedule": "5 * * * *"
+    },
+    {
+      "path": "/api/social-publish",
+      "schedule": "0 * * * *"
     }
   ]
 }
