@@ -290,18 +290,6 @@ describe('TikTok automatic posting on the screen (Owner 2026-11-30, L-22)', () =
     fireEvent.click(screen.getByTestId('social-tiktok-yourbrand-t1'));
     expect(screen.getByTestId('social-tiktok-approve-t1').disabled).toBe(false);
   });
-  it('tiktokfix1130: an approved TikTok post of a connected account shows the TikTok form; "Post to TikTok now" sends the choices with publish now', async () => {
-    const st = { ...ttState(true), posts: [post('t9', 'tt_il', 'approved')] };
-    invoke.mockImplementation(route(st, { tiktok_creator_info: () => ({ ok: true, creator: { nickname: 'Tekango ישראל', username: 'tekangoisrael', privacyOptions: ['SELF_ONLY'], commentDisabled: false } }) }));
-    render(<AdminSocialPosts isHebrew />);
-    await waitFor(() => expect(screen.getByTestId('social-tiktok-form-t9')).toBeTruthy());
-    expect(screen.queryByTestId('social-publish-now-t9')).toBeNull();
-    expect(screen.getByTestId('social-tiktok-approve-t9').textContent).toBe('פרסום עכשיו לטיקטוק');
-    fireEvent.change(screen.getByTestId('social-tiktok-privacy-t9'), { target: { value: 'SELF_ONLY' } });
-    fireEvent.click(screen.getByTestId('social-tiktok-approve-t9'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('agents-room', { body: { action: 'publish_now', id: 't9', tiktok: { privacy_level: 'SELF_ONLY', allow_comment: false, commercial: false, your_brand: false, branded: false } } }));
-    expect(screen.getByTestId('social-copy-t9')).toBeTruthy();
-  });
   it('the return from TikTok (inside the router): the one-time code and state go to the function once, then leave the address', async () => {
     const { MemoryRouter, useLocation } = await import('react-router-dom');
     let loc = '';

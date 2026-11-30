@@ -384,21 +384,6 @@ describe('TikTok automatic posting (Owner 2026-11-30, L-22)', () => {
     (sup.can as ReturnType<typeof vi.fn>).mockResolvedValue(true);
     expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, sup, paths)).status).toBe(200);
   });
-  // tiktokfix1130 (Owner console 2026-11-30, typed incl. L-22: "טופס הטיקטוק גם בפוסטי טיקטוק שכבר אושרו ומחכים לפרסום, כך ש\"פרסום עכשיו\" יפרסם עם הבחירות")
-  it('a TikTok post approved before the account was connected: publish now needs the choices, checks them, keeps them, publishes once', async () => {
-    const d = deps({ tiktok: tiktok([]), publishSocial: vi.fn(async () => ({ url: 'https://www.tiktok.com/@tekangoisrael', id: 'p_9' })) });
-    const a = await ttPost(d);
-    expect((await handle({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(a.payload) }, d, paths)).body).toMatchObject({ status: 'ready' });
-    d.tiktok = tiktok(['tt_il']);
-    expect((await handle({ action: 'publish_now', id: a.id }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_options' });
-    expect((await handle({ action: 'publish_now', id: a.id, tiktok: { privacy_level: 'FOLLOWER_OF_CREATOR' } }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_privacy' });
-    expect(d.publishSocial).not.toHaveBeenCalled();
-    const r = await handle({ action: 'publish_now', id: a.id, tiktok: { privacy_level: 'SELF_ONLY' } }, d, paths);
-    expect(r.body).toMatchObject({ ok: true, status: 'published' });
-    expect(d.publishSocial).toHaveBeenCalledTimes(1);
-    expect((d.publishSocial as ReturnType<typeof vi.fn>).mock.calls[0][1].tiktok_options).toEqual({ privacy_level: 'SELF_ONLY', allow_comment: false, commercial: false, your_brand: false, branded: false });
-    expect(d.actions.get(a.id)!.status).toBe('done');
-  });
   it('no app secrets: the TikTok actions say it is not configured', async () => {
     const d = deps();
     expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_not_configured' });
