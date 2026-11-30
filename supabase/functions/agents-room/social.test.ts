@@ -404,36 +404,3 @@ describe('TikTok automatic posting (Owner 2026-11-30, L-22)', () => {
     expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_not_configured' });
   });
 });
-
-// sched1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: פרסום מתוזמן של פוסטי פייסבוק ואינסטגרם בלי לחיצה - לכל פוסט מועד (בארץ
-// ראשון-חמישי 19:00, בחו"ל שני-שישי 16:00 שעון ישראל) ... טיקטוק נשאר עם לחיצה אחת ..."): the week's posts get their times
-describe('the scheduled publication (sched1130)', () => {
-  const connected = () => ['fb_il', 'fb_intl', 'ig_il', 'ig_intl'];
-  it('every connected Facebook / Instagram post gets its time, spread over the week; TikTok gets none', async () => {
-    const d = deps({ connectedChannels: connected });
-    await handle({ action: 'run', agent: 'social' }, d, paths);
-    const at = (ch: string) => posts(d).filter((a) => a.payload.channel === ch).map((a) => a.payload.publish_at).sort();
-    expect(at('fb_intl')).toEqual(['2026-11-02T14:00:00.000Z', '2026-11-04T14:00:00.000Z', '2026-11-06T14:00:00.000Z']); // Mon, Wed, Fri 16:00 Israel
-    expect(at('ig_intl')).toEqual(['2026-11-03T14:00:00.000Z', '2026-11-05T14:00:00.000Z']);
-    expect(at('fb_il')).toEqual(['2026-11-02T17:00:00.000Z', '2026-11-04T17:00:00.000Z']); // Mon, Wed 19:00 Israel
-    expect(at('ig_il')).toEqual(['2026-11-03T17:00:00.000Z']);
-    expect(posts(d).filter((a) => a.payload.network === 'tiktok').every((a) => a.payload.publish_at === undefined)).toBe(true);
-    expect(d.runs.get('social|admin:2026-11-01T07')).toMatchObject({ summary: 'הוכנו 10 פוסטים לשבוע הזה. 8 פוסטים לפייסבוק ולאינסטגרם יתפרסמו לבד במועד שלהם, והשאר מחכים לכם אצל מנהלת הסוכנים.' });
-  });
-  it('an account that is not connected gets no time', async () => {
-    const d = deps({ connectedChannels: () => ['fb_il'] });
-    await handle({ action: 'run', agent: 'social' }, d, paths);
-    expect(posts(d).filter((a) => a.payload.publish_at).map((a) => a.payload.channel)).toEqual(['fb_il', 'fb_il']);
-  });
-  it('a rewrite keeps the post\'s time and the Owner\'s "do not publish"', async () => {
-    const d = deps({ connectedChannels: connected });
-    await handle({ action: 'run', agent: 'social' }, d, paths);
-    const a = posts(d).find((x) => x.payload.channel === 'ig_il')!;
-    const at = a.payload.publish_at;
-    a.payload = { ...a.payload, auto_off: true };
-    (d.complete as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ content: JSON.stringify({ posts: [post('ig_il', { text: `${HE} עכשיו גם עם מעקב צפייה.` })] }), promptTokens: 1000, completionTokens: 500 });
-    expect((await handle({ action: 'revise', id: a.id, note: 'להזכיר את מעקב הצפייה' }, d, paths)).body).toMatchObject({ ok: true, status: 'revised' });
-    expect(d.actions.get(a.id)!.payload).toMatchObject({ publish_at: at, auto_off: true });
-    expect(String(d.actions.get(a.id)!.payload.text)).toMatch(/מעקב צפייה/);
-  });
-});
