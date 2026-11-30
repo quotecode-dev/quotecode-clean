@@ -249,6 +249,10 @@ Deno.serve(async (req: Request) => {
       .gte('created_at', new Date(Date.now() - 60 * 86_400_000).toISOString()).order('created_at', { ascending: false }).limit(100))) as Record<string, unknown>[])
       .map((a) => (a.action_type === 'social_reply' && Date.now() - Date.parse(String(a.created_at)) >= 30 * 86_400_000 && a.payload && typeof a.payload === 'object'
         ? { ...a, payload: Object.fromEntries(Object.entries(a.payload as Record<string, unknown>).filter(([k]) => k !== 'comment_text' && k !== 'author')) } : a)) as never,
+    // sched1130 (Owner 2026-11-30, L-22): the social posts of the last 60 days on their own, for the scheduled publication
+    socialPosts: async () => (await db(admin.from('agent_actions').select('id, created_at, run_key, source, kind, action_type, title_he, title_en, detail_he, detail_en, payload, status, decided_at, done_at, result, error, dedupe_key')
+      .eq('action_type', 'social_post').in('status', ['proposed', 'approved', 'done']).gte('created_at', new Date(Date.now() - 60 * 86_400_000).toISOString())
+      .order('created_at', { ascending: false }).limit(500))) as never,
     insertAction: async (a) => {
       const { data, error } = await admin.from('agent_actions').insert(a).select('id').maybeSingle();
       if (error) { if ((error as { code?: string }).code === '23505') return null; console.error(`agents-room: action ${(error as { code?: string }).code ?? ''}`); throw new Error('database'); }

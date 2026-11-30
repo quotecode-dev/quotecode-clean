@@ -255,7 +255,7 @@ export async function runSocial(d: StageDeps, trigger: 'cron' | 'admin', paths: 
       // ראשון-חמישי 19:00, בחו"ל שני-שישי 16:00 שעון ישראל) ..."): the week's times of every connected Facebook / Instagram account, spread
       // over its market's days; TikTok gets none (the one press with TikTok's form stays)
       const connected = d.connectedChannels();
-      const taken = takenDays(actions);
+      const taken = takenDays(d.socialPosts ? await d.socialPosts() : actions);
       const times: Record<string, string[]> = {};
       for (const c of CHANNELS) {
         if (!isScheduledNetwork({ network: c.network }) || !connected.includes(c.id)) continue;

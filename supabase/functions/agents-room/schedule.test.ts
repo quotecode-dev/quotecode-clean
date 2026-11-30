@@ -103,7 +103,7 @@ describe('the hourly publication (publish_due)', () => {
     expect(d2.publishSocial).not.toHaveBeenCalled();
   });
   it(`at most ${DUE_PER_RUN} per run, the earliest first; the rest wait for the next hour`, async () => {
-    const d = deps(['a', 'b', 'c', 'e'].map((id, i) => due(id, { channel: ['fb_il', 'ig_il', 'fb_intl', 'ig_intl'][i], publish_at: `2026-12-01T1${4 + (3 - i)}:00:00Z` })));
+    const d = deps(['a', 'b', 'c', 'e'].map((id, i) => due(id, { channel: ['fb_il', 'ig_il', 'fb_intl', 'ig_intl'][i], publish_at: ['2026-12-01T16:30:00Z', '2026-12-01T16:00:00Z', '2026-12-01T15:30:00Z', '2026-12-01T15:00:00Z'][i] })));
     expect((await handle({ action: 'publish_due' }, d, paths)).body).toMatchObject({ due: DUE_PER_RUN, published: DUE_PER_RUN });
     expect(d.actions.get('a')!.status).toBe('proposed');
     expect(d.actions.get('e')!.status).toBe('done');
@@ -194,5 +194,60 @@ describe('"do not publish"', () => {
     const admin = deps([mk('a2', { ...base })], { caller: vi.fn(async () => 'admin' as const) });
     expect(await handle({ action: 'unschedule', id: 'a2' }, admin, paths)).toMatchObject({ status: 409 });
     expect(await handle({ action: 'unschedule', id: 'a1' }, deps([due('a1')]), paths)).toMatchObject({ status: 403 });
+  });
+});
+
+// the independent review of 2026-11-30 (scope-security, read-only): the races and the gaps it found, closed
+describe('the review of sched1130', () => {
+  it('"do not publish" that lands between the read and the claim wins: the claim is given back, nothing is published', async () => {
+    const d = deps([due('a1')]);
+    const realUpdate = d.updateAction;
+    d.updateAction = vi.fn(async (id: string, patch: Record<string, unknown>, when?: string) => {
+      if (patch.status === 'approved') d.actions.get(id)!.payload = { ...d.actions.get(id)!.payload, auto_off: true }; // the Owner's press, a moment earlier
+      return realUpdate(id, patch, when as never);
+    }) as never;
+    await handle({ action: 'publish_due' }, d, paths);
+    expect(d.publishSocial).not.toHaveBeenCalled();
+    expect(d.actions.get('a1')).toMatchObject({ status: 'proposed', error: null, decided_at: null, payload: { auto_off: true } });
+  });
+  it('"do not publish" pressed after the list was read: the post is read again before the claim and skipped', async () => {
+    const d = deps([due('a1')]);
+    const list = d.recentActions;
+    d.recentActions = vi.fn(async () => { const r = await (list as () => Promise<Action[]>)(); d.actions.get('a1')!.payload = { ...d.actions.get('a1')!.payload, auto_off: true }; return r.map((x) => ({ ...x, payload: { ...x.payload, auto_off: undefined } })); }) as never;
+    await handle({ action: 'publish_due' }, d, paths);
+    expect(d.publishSocial).not.toHaveBeenCalled();
+  });
+  it('the social posts are read on their own: a post outside the newest 100 actions is still published at its time', async () => {
+    const d = deps([due('a1')]);
+    const posts = [...d.actions.values()];
+    d.recentActions = vi.fn(async () => []) as never;
+    (d as unknown as { socialPosts: () => Promise<Action[]> }).socialPosts = vi.fn(async () => posts);
+    expect((await handle({ action: 'publish_due' }, d, paths)).body).toMatchObject({ published: 1 });
+  });
+  it('a post found more than 3 hours after its time (the cron was down) gets a new time on its market\'s days, not a late publication', async () => {
+    const d = deps([due('a1', { publish_at: '2026-12-01T13:00:00Z' })]); // 15:00 Israel, found at 19:00
+    expect((await handle({ action: 'publish_due' }, d, paths)).body).toMatchObject({ retimed: 1, due: 0, published: 0 });
+    expect(d.publishSocial).not.toHaveBeenCalled();
+    expect(d.actions.get('a1')!.payload.publish_at).toBe('2026-12-02T17:00:00.000Z'); // Wednesday 19:00 Israel
+  });
+  it('a rewrite that landed meanwhile is kept when the time is written', async () => {
+    const d = deps([mk('w', { ...base })], { now: () => new Date('2026-11-30T10:00:00Z') });
+    const listed = await d.recentActions();
+    d.actions.get('w')!.payload = { ...d.actions.get('w')!.payload, text: 'טקסט חדש אחרי בקשת תיקון.' };
+    await scheduleWaiting(d, listed);
+    expect(d.actions.get('w')!.payload).toMatchObject({ text: 'טקסט חדש אחרי בקשת תיקון.', publish_at: '2026-12-01T17:00:00.000Z' });
+  });
+  it('stopped half-way after the claim: never tried again by itself, and the Owner is told', async () => {
+    const d = deps([due('a1')], { publishSocial: vi.fn(async () => { throw new Error('x'); }) });
+    d.updateAction = vi.fn(async (id: string, patch: Record<string, unknown>, when?: string) => {
+      const a = d.actions.get(id)!; if (when && a.status !== when) return;
+      if (typeof patch.error === 'string' && patch.error.startsWith('publish_')) throw new Error('database');
+      Object.assign(a, patch);
+    }) as never;
+    await handle({ action: 'publish_due' }, d, paths);
+    expect(d.actions.get('a1')!.status).toBe('approved');
+    expect(d.mails.some((m) => m.subject.startsWith('פוסט מתוזמן'))).toBe(true);
+    await handle({ action: 'publish_due' }, d, paths);
+    expect(d.publishSocial).toHaveBeenCalledTimes(1);
   });
 });

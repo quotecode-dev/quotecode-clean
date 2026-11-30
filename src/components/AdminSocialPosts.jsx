@@ -256,8 +256,8 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
         )}
         {scheduled && (
           <div className="av-notice" style={{ marginTop: 8 }} data-testid={`social-scheduled-${a.id}`}>
-            {isHebrew ? <>יפורסם אוטומטית ביום {DAY[israelWeekday(p.publish_at)]?.he}, <N v={formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)} /></>
-              : <>Publishes automatically on {DAY[israelWeekday(p.publish_at)]?.en}, <N v={formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)} /></>}
+            {isHebrew ? <>יפורסם אוטומטית ביום {DAY[israelWeekday(p.publish_at)]?.he}, <bdi className="av-num" style={{ whiteSpace: 'nowrap' }}>{formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)}</bdi></>
+              : <>Publishes automatically on {DAY[israelWeekday(p.publish_at)]?.en}, <bdi className="av-num" style={{ whiteSpace: 'nowrap' }}>{formatShortDateTime(p.publish_at, ADMIN_DATE_MARKET)}</bdi></>}
           </div>
         )}
         {waitingAuto && p.auto_off && <div className="av-muted" style={{ marginTop: 8, fontSize: '0.88rem' }} data-testid={`social-auto-off-${a.id}`}>{isHebrew ? 'הפרסום האוטומטי בוטל. הפוסט יתפרסם רק אם תאשרו אותו.' : 'The automatic publication was cancelled. The post is published only if you approve it.'}</div>}
@@ -414,7 +414,10 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
                 : r?.code === 'publish_unknown' ? (isHebrew ? 'לא ברור אם הפוסט כבר פורסם. בדקו בדף, ואם הוא לא שם לחצו "הפוסט לא פורסם, לפרסם עכשיו".' : 'It is not clear whether the post was already published. Check the page; if it is not there, press "It was not published - publish now".')
         : (isHebrew ? 'הפעולה לא הושלמה. נסו שוב.' : 'The action did not complete. Try again.');
     // a failed or unknown publication is never shown as a success (Codex F10)
-    setNotice(r?.ok ? { good: !r.publishError, text: okText } : { good: false, text: failText });
+    // sched1130: "do not publish" answers in the post's own card (the cancelled line replaces the time) - no notice above the list, so
+    // nothing the Owner sees moves under the finger
+    if (r?.ok && r?.status === 'unscheduled') setNotice(null);
+    else setNotice(r?.ok ? { good: !r.publishError, text: okText } : { good: false, text: failText });
     load();
     return r;
   };

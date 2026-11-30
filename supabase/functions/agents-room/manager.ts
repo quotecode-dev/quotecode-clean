@@ -88,6 +88,8 @@ export interface StageDeps extends Deps, Partial<Omit<CsDeps, 'now'>>,
   profiles(): Promise<Profile[]>;
   setProfile(agent: AnyAgent, nameHe: string, nameEn: string): Promise<void>;
   recentActions(): Promise<Action[]>; // the last 60 days, newest first
+  // sched1130 (Owner 2026-11-30, L-22): the social posts of the last 60 days on their own (the scheduled publication never misses one)
+  socialPosts?(): Promise<Action[]>;
   insertAction(a: NewAction): Promise<string | null>; // null = the dedupe key exists (already done)
   // whenStatus: write only while the action still has that status (a decision taken meanwhile wins - the review of 2026-10-27)
   // whenDecidedAt: also only while its decision time is still the one read (a "publish now" claim - never two publications);
@@ -632,7 +634,8 @@ export async function decide(d: StageDeps, b: { id?: unknown; decision?: unknown
     await d.updateAction(a.id, { status: 'approved', decided_at: at, ...(connected ? { error: claim } : {}), ...(tiktokOptions ? { payload: { ...a.payload, tiktok_options: tiktokOptions } } : {}) }, 'proposed');
     // a rewrite that landed between the read and the claim: the post goes back to waiting, nothing is published
     const held = await d.getAction(a.id);
-    if (held && socialPostDigest(held.payload) !== seen) {
+    // sched1130: only this request's own claim is given back (the hourly publication may hold the post now)
+    if (held && socialPostDigest(held.payload) !== seen && (!connected || held.error === claim)) {
       await d.updateAction(a.id, { status: 'proposed', decided_at: null, error: null }, 'approved');
       return { status: 409, body: { ok: false, code: 'post_changed' } };
     }
@@ -1003,7 +1006,7 @@ async function socialState(d: StageDeps): Promise<Out> {
   // were already waiting get their library images once, before the list is read (social.ts backfillLibraryImages)
   await backfillLibraryImages(d, await d.recentActions());
   // sched1130 (Owner 2026-11-30, L-22): the Facebook / Instagram posts that were already waiting get their publication times once
-  await scheduleWaiting(d, await d.recentActions());
+  await scheduleWaiting(d, await socialPostsOf(d));
   const posts = (await d.recentActions()).filter((a) => a.action_type === 'social_post').slice(0, 60);
   const profile = (await d.profiles()).find((p) => p.agent === 'social') ?? null;
   // Codex release 8: the replies waiting / handled (30 days) and the results of the published posts
@@ -1081,22 +1084,29 @@ async function metaIncident(d: StageDeps, channel: string, code: string): Promis
 // it then waits for a manual approval). Before the publication the page it links to must open (else payload.auto_hold). A post that was
 // not published is never tried again by itself: it stays in the list with the reason, and the Owner gets an email.
 export const DUE_PER_RUN = 3; // at most 2 posts share a time (Facebook + Instagram of one market); the rest wait for the next hourly run
-const scheduledWaiting = (a: Action) => a.action_type === 'social_post' && a.status === 'proposed' && isScheduledNetwork(a.payload) && !a.payload?.auto_off && !a.payload?.auto_hold;
+export const LATE_MS = 3 * 3_600_000; // a post found more than 3 hours after its time (the cron or the site was down) gets a new time
+const scheduledWaiting = (a: Action | null) => !!a && a.action_type === 'social_post' && a.status === 'proposed' && isScheduledNetwork(a.payload) && !a.payload?.auto_off && !a.payload?.auto_hold;
+// the social posts of the last 60 days on their own (the shared action list is only the newest 100 of every kind)
+const socialPostsOf = async (d: StageDeps): Promise<Action[]> => (d.socialPosts ? await d.socialPosts() : (await d.recentActions()).filter((a) => a.action_type === 'social_post'));
+// one key merged into the post as it is NOW (a rewrite that landed meanwhile is kept); only while it still waits
+async function patchWaiting(d: StageDeps, id: string, patch: Record<string, unknown>): Promise<Action | null> {
+  const now = await d.getAction(id);
+  if (!now || now.status !== 'proposed') return null;
+  await d.updateAction(id, { payload: { ...now.payload, ...patch } }, 'proposed');
+  return d.getAction(id);
+}
 
 // the posts that were already waiting get their times once - each account's posts one by one from tomorrow (oldest first)
-export async function scheduleWaiting(d: StageDeps, actions: Action[]): Promise<number> {
+export async function scheduleWaiting(d: StageDeps, posts: Action[]): Promise<number> {
   const connected = d.connectedChannels();
-  const open = actions.filter((a) => scheduledWaiting(a) && typeof a.payload?.publish_at !== 'string' && connected.includes(String(a.payload?.channel ?? ''))).reverse();
+  const open = posts.filter((a) => scheduledWaiting(a) && typeof a.payload?.publish_at !== 'string' && connected.includes(String(a.payload?.channel ?? ''))).reverse();
   if (!open.length) return 0;
-  const taken = takenDays(actions);
+  const taken = takenDays(posts);
   let n = 0;
   for (const channel of [...new Set(open.map((a) => String(a.payload.channel)))]) {
     const mine = open.filter((a) => a.payload.channel === channel);
     const times = fillTimes(channel, mine[0].payload.market, mine.length, d.now(), taken);
-    for (const [i, a] of mine.entries()) {
-      await d.updateAction(a.id, { payload: { ...a.payload, publish_at: times[i] } }, 'proposed');
-      n += 1;
-    }
+    for (const [i, a] of mine.entries()) if (await patchWaiting(d, a.id, { publish_at: times[i] })) n += 1;
   }
   return n;
 }
@@ -1115,50 +1125,73 @@ async function scheduledFailureMail(d: StageDeps, a: Action, reason: string, cod
     `tekango-agents/v1/scheduled/${a.id}`).catch(() => false);
 }
 
-async function publishScheduled(d: StageDeps, a: Action): Promise<{ id: string; status: string; code?: string }> {
-  const channel = String(a.payload?.channel ?? '');
-  const link = String(a.payload?.link ?? '');
+async function publishScheduled(d: StageDeps, listed: Action): Promise<{ id: string; status: string; code?: string }> {
+  // read again right before: a "do not publish", an approval or a rewrite made since the list was read wins
+  const a = await d.getAction(listed.id);
+  if (!scheduledWaiting(a) || typeof a!.payload?.publish_at !== 'string' || Date.parse(a!.payload.publish_at) > d.now().getTime()) return { id: listed.id, status: 'skipped' };
+  const channel = String(a!.payload?.channel ?? '');
+  const link = String(a!.payload?.link ?? '');
   if (link.startsWith(`${ORIGIN}/`) && !(await d.pageHtml(link))) {
-    await d.updateAction(a.id, { payload: { ...a.payload, auto_hold: 'link_unavailable' } }, 'proposed');
-    const fresh = await d.getAction(a.id);
-    if (fresh?.payload?.auto_hold === 'link_unavailable') await scheduledFailureMail(d, a, 'link_unavailable');
-    return { id: a.id, status: 'held', code: 'link_unavailable' };
+    const held = await patchWaiting(d, a!.id, { auto_hold: 'link_unavailable' });
+    if (held?.payload?.auto_hold === 'link_unavailable') await scheduledFailureMail(d, a!, 'link_unavailable');
+    return { id: a!.id, status: 'held', code: 'link_unavailable' };
   }
   // the same claim as the Owner's approval: only the request whose claim is stored publishes, never twice (an Owner's press meanwhile wins)
   const claim = `${CLAIM}${crypto.randomUUID()}`;
-  await d.updateAction(a.id, { status: 'approved', decided_at: nowIso(d), error: claim }, 'proposed');
-  const r = await publishClaimed(d, a, channel, claim, 'not_pending');
+  await d.updateAction(a!.id, { status: 'approved', decided_at: nowIso(d), error: claim }, 'proposed');
+  const won = await d.getAction(a!.id);
+  if (won && won.error === claim && (won.payload?.auto_off || won.payload?.auto_hold)) {
+    // "do not publish" landed between the read and the claim: the claim is given back, nothing is published
+    await d.updateAction(a!.id, { status: 'proposed', decided_at: null, error: null }, 'approved');
+    return { id: a!.id, status: 'skipped' };
+  }
+  const r = await publishClaimed(d, a!, channel, claim, 'not_pending');
   const status = String(r.body.status ?? r.body.code ?? 'failed');
   if (status === 'ready' || status === 'unknown') {
     const error = String(r.body.publishError ?? '');
     const code = error.replace(/^publish_(failed|unknown): /, '');
     // a definite Meta refusal already mailed the Owner once a day per account and reason (metaIncident)
-    if (!(status === 'ready' && /^meta_/.test(code))) await scheduledFailureMail(d, a, status === 'unknown' ? 'publish_unknown' : 'publish_failed', code);
-    return { id: a.id, status: status === 'ready' ? 'failed' : 'unknown', code };
+    if (!(status === 'ready' && /^meta_/.test(code))) await scheduledFailureMail(d, a!, status === 'unknown' ? 'publish_unknown' : 'publish_failed', code);
+    return { id: a!.id, status: status === 'ready' ? 'failed' : 'unknown', code };
   }
-  return { id: a.id, status };
+  return { id: a!.id, status };
 }
 
-// the hourly site cron: the waiting posts get their times, then the posts whose time came are published (the earliest first)
+// the hourly site cron: the waiting posts get their times, a post found long after its time gets a new one (the days and the one-a-day rule
+// stay), then the posts whose time came are published (the earliest first)
 export async function publishDue(d: StageDeps): Promise<Out> {
-  const scheduled = await scheduleWaiting(d, await d.recentActions());
+  const scheduled = await scheduleWaiting(d, await socialPostsOf(d));
   const connected = d.connectedChannels();
   const now = d.now().getTime();
-  const due = (await d.recentActions()).filter((a) => scheduledWaiting(a) && connected.includes(String(a.payload?.channel ?? ''))
+  const posts = await socialPostsOf(d);
+  const dueAll = posts.filter((a) => scheduledWaiting(a) && connected.includes(String(a.payload?.channel ?? ''))
     && typeof a.payload?.publish_at === 'string' && Date.parse(a.payload.publish_at) <= now)
-    .sort((x, y) => Date.parse(String(x.payload.publish_at)) - Date.parse(String(y.payload.publish_at))).slice(0, DUE_PER_RUN);
+    .sort((x, y) => Date.parse(String(x.payload.publish_at)) - Date.parse(String(y.payload.publish_at)));
+  const late = dueAll.filter((x) => now - Date.parse(String(x.payload.publish_at)) > LATE_MS);
+  const due = dueAll.filter((x) => !late.includes(x)).slice(0, DUE_PER_RUN);
+  let retimed = 0;
+  const taken = takenDays(posts);
+  for (const a of late) {
+    if (await patchWaiting(d, a.id, { publish_at: fillTimes(String(a.payload.channel), a.payload.market, 1, d.now(), taken)[0] })) retimed += 1;
+  }
   const results: { id: string; status: string; code?: string }[] = [];
-  for (const a of due) results.push(await publishScheduled(d, a).catch(() => ({ id: a.id, status: 'failed', code: 'error' })));
+  for (const a of due) {
+    results.push(await publishScheduled(d, a).catch(async () => {
+      // stopped half-way: never tried again by itself (the claim stays) - the Owner is told when it was claimed
+      const now2 = await d.getAction(a.id).catch(() => null);
+      if (now2?.status === 'approved') await scheduledFailureMail(d, a, 'publish_unknown');
+      return { id: a.id, status: 'failed', code: 'error' };
+    }));
+  }
   const count = (s: string) => results.filter((x) => x.status === s).length;
-  return { status: 200, body: { ok: true, scheduled, due: due.length, published: count('published'), held: count('held'), failed: count('failed') + count('unknown'), results } };
+  return { status: 200, body: { ok: true, scheduled, retimed, due: due.length, published: count('published'), held: count('held'), failed: count('failed') + count('unknown'), results } };
 }
 
 // "do not publish": the post keeps waiting, now for a manual approval only
 async function unschedule(d: StageDeps, b: Record<string, unknown>): Promise<Out> {
   const a = typeof b.id === 'string' ? await d.getAction(b.id) : null;
   if (!a || !scheduledWaiting(a) || typeof a.payload?.publish_at !== 'string') return { status: 409, body: { ok: false, code: 'not_pending' } };
-  await d.updateAction(a.id, { payload: { ...a.payload, auto_off: true } }, 'proposed');
-  const fresh = await d.getAction(a.id);
+  const fresh = await patchWaiting(d, a.id, { auto_off: true });
   if (!fresh || fresh.status !== 'proposed' || fresh.payload?.auto_off !== true) return { status: 409, body: { ok: false, code: 'not_pending' } };
   return { status: 200, body: { ok: true, status: 'unscheduled' } };
 }

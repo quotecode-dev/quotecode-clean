@@ -344,13 +344,22 @@ describe('the scheduled publication (sched1130)', () => {
     expect(screen.queryByTestId('social-scheduled-s5')).toBeNull(); // ig_intl is not connected here
     expect(screen.getByTestId('social-approve-s1')).toBeTruthy(); // it can still be published at once
   });
-  it('"do not publish" sends the action and says what happens next', async () => {
-    invoke.mockImplementation(answer());
+  it('"do not publish" sends the action; the answer is in the card of the post itself (no notice above the list moves it)', async () => {
+    let off = false;
+    invoke.mockImplementation(async (_n, opts) => {
+      const body = opts?.body || {};
+      if (body.action === 'unschedule') { off = true; return { data: { ok: true, status: 'unscheduled' }, error: null }; }
+      const posts = SCHED.posts.map((x) => (x.id === 's1' && off ? { ...x, payload: { ...x.payload, auto_off: true } } : x));
+      return { data: body.action === 'social_state' ? { ...SCHED, posts } : { ok: false }, error: null };
+    });
     render(<AdminSocialPosts isHebrew />);
     await screen.findByTestId('social-posts');
     fireEvent.click(screen.getByTestId('social-unschedule-s1'));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('agents-room', { body: { action: 'unschedule', id: 's1' } }));
-    await waitFor(() => expect(screen.getByTestId('social-posts-notice').textContent).toBe('הפוסט לא יתפרסם לבד. הוא נשאר ברשימה, ויתפרסם רק אם תאשרו אותו.'));
+    await waitFor(() => expect(screen.getByTestId('social-auto-off-s1')).toBeTruthy());
+    expect(screen.queryByTestId('social-posts-notice')).toBeNull();
+    expect(screen.queryByTestId('social-scheduled-s1')).toBeNull();
+    expect(screen.queryByTestId('social-unschedule-s1')).toBeNull();
   });
   it('a supervisor without the publish permission sees the time but no button', async () => {
     invoke.mockImplementation(async (_n, opts) => ({ data: opts?.body?.action === 'social_state' ? { ...SCHED, canPublish: false } : { ok: false }, error: null }));
