@@ -5,7 +5,8 @@
 // Reads / acts through the agents-room function (social_state / decide / revise / mark_done); the function checks the permission again.
 import { socialPostDigest } from '../../supabase/functions/_shared/socialPostDigest.js';
 import { VIDEO_IMAGES, videoImagePath } from '../shared/socialVideoImages';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { supabase } from '../shared/supabase';
 import AdminScreenFrame from './AdminScreenFrame';
 import AgentAvatar from './AgentAvatar';
@@ -42,10 +43,10 @@ const withTagBoxes = (text) => String(text ?? '').split(TAG_RUN).map((part, i) =
 const fullText = (p) => [p.text, (p.hashtags || []).join(' '), p.link].filter(Boolean).join('\n\n');
 
 // stage 2 (Owner 2026-10-27, "מאשר את שלב 2 של סוכנת הרשתות"): only a Meta address the server returned is ever a link
-const postLink = (u) => (typeof u === 'string' && /^https:\/\/www\.(facebook|instagram)\.com\//.test(u) ? u : null);
+const postLink = (u) => (typeof u === 'string' && /^https:\/\/www\.(facebook|instagram|tiktok)\.com\//.test(u) ? u : null);
 
 // 20261029000000 (Codex F08 / F10): the failure in plain words by Meta's reason; an outcome not known asks for a check first
-const NETWORK_NAME = { facebook: { he: 'בפייסבוק', en: 'on Facebook' }, instagram: { he: 'באינסטגרם', en: 'on Instagram' } };
+const NETWORK_NAME = { facebook: { he: 'בפייסבוק', en: 'on Facebook' }, instagram: { he: 'באינסטגרם', en: 'on Instagram' }, tiktok: { he: 'בטיקטוק', en: 'on TikTok' } };
 function publishFailureText(error, isHebrew) {
   const code = /meta_\d+_(\d+)/.exec(error || '')?.[1] || '';
   if (code === '190') return isHebrew ? 'החיבור לדף פג. צריך לחבר את הדף מחדש, ואחר כך ללחוץ "פרסום עכשיו".' : 'The connection to the page expired. Reconnect the page, then press "Publish now".';
@@ -108,6 +109,105 @@ function PostResults({ m, isHebrew }) {
   );
 }
 
+
+// tiktok1130 (Owner console 2026-11-30, typed: "מאשר שינוי ב-L-22: בניית פרסום אוטומטי לטיקטוק בחדר הסוכנים לשני החשבונות ... בלי לפרסם שום סרטון
+// לציבור בלי אישור"): connecting each TikTok account (TikTok's own consent page), and on a connected account's post the choices TikTok's
+// content sharing guidelines require before posting - the account it goes to, who can see it (no default), comments, the commercial
+// content disclosure and TikTok's Music Usage Confirmation. Nothing is posted until the Owner presses approve.
+const TT_ACCOUNT = { tt_il: { he: 'טיקטוק ישראל', en: 'TikTok Israel' }, tt_intl: { he: 'טיקטוק חו״ל', en: 'TikTok international' } };
+const TT_PRIVACY = { PUBLIC_TO_EVERYONE: { he: 'כולם', en: 'Everyone' }, MUTUAL_FOLLOW_FRIENDS: { he: 'חברים', en: 'Friends' },
+  FOLLOWER_OF_CREATOR: { he: 'עוקבים', en: 'Followers' }, SELF_ONLY: { he: 'רק אני', en: 'Only me' } };
+
+function TikTokConnect({ isHebrew, accounts, onConnect, busy, link }) {
+  const by = new Map((accounts || []).map((x) => [x.channel, x]));
+  return (
+    <div className="av-card" style={{ padding: 12, marginBottom: 12 }} data-testid="social-tiktok-connect">
+      <h4 style={{ margin: '0 0 8px' }}>{isHebrew ? 'פרסום אוטומטי לטיקטוק' : 'Automatic posting to TikTok'}</h4>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        {['tt_il', 'tt_intl'].map((ch) => {
+          const acc = by.get(ch);
+          return (
+            <div key={ch} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }} data-testid={`social-tiktok-${ch}`}>
+              <span className="av-badge">{isHebrew ? TT_ACCOUNT[ch].he : TT_ACCOUNT[ch].en}</span>
+              {acc ? <span className="av-badge av-ok" data-testid={`social-tiktok-connected-${ch}`}><span>{isHebrew ? 'מחובר' : 'Connected'}{acc.displayName ? <>: <bdi>{acc.displayName}</bdi></> : null}</span></span>
+                : link?.channel === ch ? (
+                  /* PRODUCT_TRUTH_DECORATIVE: continues to TikTok's own consent page in this tab (TikTok returns to the dashboard) */
+                  <a href={link.url} rel="noopener noreferrer" className="av-btn av-primary" data-testid={`social-tiktok-continue-${ch}`}>{isHebrew ? 'המשך לטיקטוק' : 'Continue to TikTok'}</a>
+                ) : (
+                  /* PRODUCT_TRUTH_DECORATIVE: asks for TikTok's consent address to connect this account (nothing is posted) */
+                  <button type="button" className="av-btn" disabled={!!busy} onClick={() => onConnect(ch)} data-testid={`social-tiktok-connect-${ch}`}>{isHebrew ? 'חיבור לטיקטוק' : 'Connect TikTok'}</button>
+                )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function TikTokPostForm({ a, p, isHebrew, off, onAct }) {
+  const [creator, setCreator] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [privacy, setPrivacy] = useState('');
+  const [comment, setComment] = useState(false);
+  const [commercial, setCommercial] = useState(false);
+  const [yourBrand, setYourBrand] = useState(false);
+  const [branded, setBranded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    callFn({ action: 'tiktok_creator_info', channel: p.channel }).then((r) => { if (!live) return; if (r?.ok && r.creator) setCreator(r.creator); else setFailed(true); });
+    return () => { live = false; };
+  }, [p.channel]);
+  if (failed) return <div className="av-notice av-bad" style={{ marginTop: 8 }} data-testid={`social-tiktok-unavailable-${a.id}`}>{isHebrew ? 'אי אפשר לקרוא כרגע את פרטי החשבון מטיקטוק. רעננו בעוד רגע, או חברו את החשבון מחדש.' : 'The account details could not be read from TikTok right now. Refresh in a moment, or connect the account again.'}</div>;
+  if (!creator) return <p className="av-muted" role="status" style={{ fontSize: '0.85rem', marginTop: 8 }}>{isHebrew ? 'קוראים את פרטי החשבון מטיקטוק...' : 'Reading the account details from TikTok...'}</p>;
+  const ready = !!privacy && (!commercial || yourBrand || branded);
+  const lang = isHebrew ? 'he' : 'en';
+  return (
+    <div style={{ border: '1px solid #dfe7ea', borderRadius: 8, padding: 10, marginTop: 10, display: 'grid', gap: 8, fontSize: '0.88rem' }} data-testid={`social-tiktok-form-${a.id}`}>
+      <div>{isHebrew ? 'יפורסם לחשבון: ' : 'Posting to: '}<bdi dir="auto" data-testid={`social-tiktok-creator-${a.id}`}>{creator.nickname || creator.username}</bdi>{creator.username ? <> (<bdi dir="ltr">@{creator.username}</bdi>)</> : null}</div>
+      <label className="av-field" style={{ maxWidth: 320 }}><span>{isHebrew ? 'מי יוכל לראות את הפוסט' : 'Who can see this post'}</span>
+        {/* PRODUCT_TRUTH_DECORATIVE: the Owner's choice of who can see the TikTok post (from the account's own options, no default) */}
+        <select value={privacy} onChange={(e) => { setPrivacy(e.target.value); if (e.target.value === 'SELF_ONLY') setBranded(false); }} data-testid={`social-tiktok-privacy-${a.id}`}>
+          <option value="" disabled>{isHebrew ? 'בחרו' : 'Choose'}</option>
+          {creator.privacyOptions.map((o) => <option key={o} value={o}>{(TT_PRIVACY[o] || { he: o, en: o })[lang]}</option>)}
+        </select>
+      </label>
+      <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{/* PRODUCT_TRUTH_DECORATIVE: allows comments on the TikTok post */}<input type="checkbox" checked={comment} disabled={creator.commentDisabled} onChange={(e) => setComment(e.target.checked)} data-testid={`social-tiktok-comment-${a.id}`} />{isHebrew ? 'לאפשר תגובות' : 'Allow comments'}</label>
+      <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{/* PRODUCT_TRUTH_DECORATIVE: the commercial content disclosure of the TikTok post */}<input type="checkbox" checked={commercial} onChange={(e) => { setCommercial(e.target.checked); if (!e.target.checked) { setYourBrand(false); setBranded(false); } }} data-testid={`social-tiktok-commercial-${a.id}`} />{isHebrew ? 'גילוי תוכן מסחרי' : 'Disclose commercial content'}</label>
+      {commercial && (
+        <div style={{ display: 'grid', gap: 6, paddingInlineStart: 22 }}>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{/* PRODUCT_TRUTH_DECORATIVE: discloses the post promotes our own brand */}<input type="checkbox" checked={yourBrand} onChange={(e) => setYourBrand(e.target.checked)} data-testid={`social-tiktok-yourbrand-${a.id}`} />{isHebrew ? 'המותג שלכם (יסומן "תוכן פרסומי")' : 'Your brand (labeled "Promotional content")'}</label>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{/* PRODUCT_TRUTH_DECORATIVE: discloses branded (paid partnership) content */}<input type="checkbox" checked={branded} disabled={privacy === 'SELF_ONLY'} onChange={(e) => setBranded(e.target.checked)} data-testid={`social-tiktok-branded-${a.id}`} />{isHebrew ? 'תוכן ממומן (יסומן "שיתוף פעולה בתשלום")' : 'Branded content (labeled "Paid partnership")'}</label>
+          {privacy === 'SELF_ONLY' && <span className="av-muted" style={{ fontSize: '0.8rem' }}>{isHebrew ? 'תוכן ממומן לא יכול להיות פרטי.' : 'Branded content cannot be private.'}</span>}
+        </div>
+      )}
+      <p className="av-muted" style={{ margin: 0, fontSize: '0.8rem' }} data-testid={`social-tiktok-consent-${a.id}`}>
+        {isHebrew ? 'בפרסום אתם מסכימים ל-' : "By posting, you agree to TikTok's "}<bdi dir="ltr" style={{ whiteSpace: 'nowrap' }}>Music Usage Confirmation</bdi>{isHebrew ? ' של טיקטוק' : ''}
+        {branded ? <>{isHebrew ? ' ול-' : ' and '}<bdi dir="ltr" style={{ whiteSpace: 'nowrap' }}>Branded Content Policy</bdi></> : null}.
+      </p>
+      <div>
+        {/* PRODUCT_TRUTH_DECORATIVE: approves the post and publishes it to the connected TikTok account with exactly these choices */}
+        <button type="button" className="av-btn av-primary" disabled={off || !ready}
+          onClick={() => onAct({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(p), tiktok: { privacy_level: privacy, allow_comment: comment, commercial, your_brand: yourBrand, branded } })}
+          data-testid={`social-tiktok-approve-${a.id}`}>{isHebrew ? 'מאשר ומפרסם לטיקטוק' : 'Approve and post to TikTok'}</button>
+      </div>
+    </div>
+  );
+}
+
+// the address TikTok returns to carries its one-time code and our signed state: handed over once, then removed from the address
+function TikTokReturn({ onReturn }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const code = searchParams.get('code'); const stateParam = searchParams.get('state') || '';
+    if (!code || !/^tt1\./.test(stateParam)) return;
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); ['code', 'state', 'scopes', 'error', 'error_description'].forEach((k) => next.delete(k)); return next; }, { replace: true });
+    onReturn(code, stateParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics }) {
   const p = a.payload || {};
   const published = postLink(a.result?.url);
@@ -148,11 +248,14 @@ function PostCard({ a, isHebrew, canPublish, busy, onAct, onCopy, auto, metrics 
         )}
         {canPublish && a.status === 'proposed' && (
           <>
+            {auto && p.network === 'tiktok' && <TikTokPostForm a={a} p={p} isHebrew={isHebrew} off={off} onAct={onAct} />}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-              {/* PRODUCT_TRUTH_DECORATIVE: approves the post - it becomes ready to publish; nothing is posted by the system */}
-              <button type="button" className="av-btn av-primary" disabled={off} onClick={() => onAct({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(p) })} data-testid={`social-approve-${a.id}`}>
-                {auto ? (isHebrew ? 'מאשר ומפרסם' : 'Approve and publish') : (isHebrew ? 'מאשר' : 'Approve')}
-              </button>
+              {!(auto && p.network === 'tiktok') && (
+                /* PRODUCT_TRUTH_DECORATIVE: approves the post - it becomes ready to publish; nothing is posted by the system */
+                <button type="button" className="av-btn av-primary" disabled={off} onClick={() => onAct({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(p) })} data-testid={`social-approve-${a.id}`}>
+                  {auto ? (isHebrew ? 'מאשר ומפרסם' : 'Approve and publish') : (isHebrew ? 'מאשר' : 'Approve')}
+                </button>
+              )}
               {/* PRODUCT_TRUTH_DECORATIVE: opens the one-sentence change request for the post */}
               <button type="button" className="av-btn" disabled={off} onClick={() => { setRevising(!revising); setNote(''); }} data-testid={`social-revise-${a.id}`}>{isHebrew ? 'בקשת תיקון' : 'Ask for a change'}</button>
               {/* PRODUCT_TRUTH_DECORATIVE: rejects the post - it is never published */}
@@ -216,6 +319,8 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
   const [notice, setNotice] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
 
+  const inRouter = useInRouterContext();
+  const connectRan = useRef(false);
   const load = useCallback(() => {
     callFn({ action: 'social_state' }).then((d) => {
       setState(d?.ok ? d : { failed: d?.code || 'unavailable' });
@@ -223,6 +328,24 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
     });
   }, []);
   useEffect(() => { load(); }, [load]);
+  // tiktok1130: the return from TikTok's consent page (read by TikTokReturn inside the router) - finish the connection once
+  const finishTikTok = (code, stateParam) => {
+    if (connectRan.current) return;
+    connectRan.current = true;
+    callFn({ action: 'tiktok_connect', code, state: stateParam }).then((r) => {
+      setNotice(r?.ok ? { good: true, text: isHebrew ? `חשבון הטיקטוק חובר${r.displayName ? ` (${r.displayName})` : ''}. פוסט שתאשרו לחשבון הזה יפורסם בו.` : `The TikTok account was connected${r.displayName ? ` (${r.displayName})` : ''}. A post you approve for this account will be posted there.` }
+        : { good: false, text: isHebrew ? 'החיבור לטיקטוק לא הושלם. נסו שוב.' : 'The TikTok connection did not complete. Try again.' });
+      load();
+    });
+  };
+  const [ttLink, setTtLink] = useState(null);
+  const onTikTokConnect = async (channel) => {
+    setBusy(channel); setNotice(null); setTtLink(null);
+    const r = await callFn({ action: 'tiktok_auth_url', channel });
+    setBusy('');
+    if (r?.ok && typeof r.url === 'string' && r.url.startsWith('https://www.tiktok.com/')) { setTtLink({ channel, url: r.url }); return; }
+    setNotice({ good: false, text: isHebrew ? 'אי אפשר להתחבר לטיקטוק כרגע. נסו שוב.' : 'Connecting to TikTok is not possible right now. Try again.' });
+  };
 
   const onAct = async (body) => {
     setBusy(body.id); setNotice(null);
@@ -231,6 +354,7 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
     // Codex release 8: a reply to a comment speaks of the reply
     const okText = body.text !== undefined && r?.status === 'published' ? (isHebrew ? 'התשובה פורסמה מתחת לתגובה.' : 'The reply was published under the comment.')
       : body.text !== undefined && (r?.status === 'failed' || r?.status === 'unknown') ? `${isHebrew ? 'התשובה לא פורסמה.' : 'The reply was not published.'} ${publishFailureText(r.publishError || '', isHebrew)}`
+      : r?.status === 'published' && body.tiktok ? (isHebrew ? 'הפוסט נשלח לטיקטוק. ייתכן שיעברו כמה דקות עד שיופיע בחשבון.' : 'The post was sent to TikTok. It may take a few minutes to appear on the account.')
       : r?.status === 'published' ? (isHebrew ? 'הפוסט פורסם. הקישור אליו מופיע ברשימת "פורסמו לאחרונה".' : 'The post was published. Its link is in "Published lately".')
       : r?.status === 'unknown' ? (isHebrew ? 'לא התקבלה תשובה ברורה ממטא, ולכן לא ברור אם הפוסט פורסם. בדקו בדף לפני שמפרסמים שוב.' : 'Meta gave no clear answer, so it is not clear whether the post was published. Check the page before publishing again.')
       : r?.status === 'ready' && r?.publishError && body.action === 'publish_now' ? `${publishFailureText(r.publishError, isHebrew)} ${isHebrew ? 'הפוסט עדיין מחכה למטה.' : 'The post still waits below.'}`
@@ -249,6 +373,9 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
       : r?.code === 'budget_stopped' ? (isHebrew ? 'תקציב הבינה עצר ניסיונות נוספים. ייתכן שניסיון קודם בפעולה הזו כבר עלה כסף.' : 'The AI budget stopped further attempts. An earlier attempt in this action may already have cost money.')
       : r?.code === 'ai_unknown_outcome' ? (isHebrew ? 'לא התקבלה תשובה ברורה מהבינה. הסכום נשאר שמור, ולא נשלח ניסיון נוסף. אפשר לנסות שוב מאוחר יותר.' : 'The AI gave no clear answer. The amount stays reserved and no further attempt was sent. You can try again later.')
       : r?.code === 'forbidden' ? (isHebrew ? 'אין לכם הרשאה לפעולה הזו.' : 'You do not have permission for this action.')
+      // tiktok1130: the TikTok choices were missing or no longer match the account; TikTok could not be read
+      : ['tiktok_options', 'tiktok_privacy', 'tiktok_commercial', 'tiktok_branded_private', 'tiktok_comments_off'].includes(r?.code) ? (isHebrew ? 'בחרו מי יוכל לראות את הפוסט ובדקו את הבחירות לטיקטוק, ואז אשרו שוב.' : 'Choose who can see the post and check the TikTok choices, then approve again.')
+      : r?.code === 'tiktok_unavailable' ? (isHebrew ? 'אי אפשר להגיע לטיקטוק כרגע. הפוסט לא פורסם. נסו שוב בעוד רגע.' : 'TikTok cannot be reached right now. The post was not published. Try again in a moment.')
         : r?.code === 'revise_limit' ? (isHebrew ? 'הפוסט כבר תוקן 3 פעמים. אפשר לאשר אותו או לבחור "לא עכשיו".' : 'This post was already revised 3 times. Approve it or choose "Not now".')
           // Owner console 2026-11-02 (typed: "מאשר את התוכנית ל-R09, R10, R18 ו-R19, כולל שינוי ב-L-22, L-02, L-15 ו-L-12, שחרור עד הלייב"), Codex R09: nothing was published; the screen reloads with the current version
           : r?.code === 'post_changed' ? (isHebrew ? 'הפוסט השתנה מאז שנפתח המסך, ולא פורסם. קראו אותו שוב ואשרו.' : 'The post changed since this screen opened, and it was not published. Read it again and approve.')
@@ -292,6 +419,7 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
               <p className="av-muted" style={{ margin: 0, fontSize: '0.88rem' }}>{isHebrew ? `${name} מכינה את הפוסטים בכל יום ראשון. כל חשבון בשפה ובשוק שלו בלבד.` : `${name} prepares the posts every Sunday. Every account in its own language and market only.`}</p>
             </div>
           )}
+          {canPublish && state.tiktok?.configured && <TikTokConnect isHebrew={isHebrew} accounts={state.tiktok.accounts} onConnect={onTikTokConnect} busy={busy} link={ttLink} />}
           <h4 style={{ margin: '4px 0 8px' }}>{isHebrew ? 'פוסטים שמחכים לאישור' : 'Posts waiting for approval'} · <N v={waiting.length} /></h4>
           {waiting.length ? list(waiting, 'social-waiting') : <p className="av-muted" style={{ fontSize: '0.88rem' }} data-testid="social-waiting-empty">{isHebrew ? 'אין פוסטים שמחכים.' : 'No posts are waiting.'}</p>}
           {ready.length > 0 && <><h4 style={{ margin: '16px 0 8px' }}>{isHebrew ? 'מוכן לפרסום' : 'Ready to publish'} · <N v={ready.length} /></h4>{list(ready, 'social-ready')}</>}
@@ -316,13 +444,14 @@ export default function AdminSocialPosts({ isHebrew = true, embedded = false }) 
           </div>
         </div>
       );
-  if (embedded) return body;
+  const withReturn = <>{inRouter && <TikTokReturn onReturn={finishTikTok} />}{body}</>;
+  if (embedded) return withReturn;
   const title = isHebrew ? 'רשתות חברתיות' : 'Social media';
   return (
     <AdminScreenFrame title={title} label={title} isHebrew={isHebrew} onRefresh={load} refreshing={state === 'loading'} updatedAt={updatedAt}
       subtitle={isHebrew ? 'פוסטים לפייסבוק, לאינסטגרם ולטיקטוק. בערוץ מחובר האישור מפרסם מיד. בערוץ לא מחובר מעתיקים את הטקסט, מורידים את התמונה ומפרסמים.' : 'Posts for Facebook, Instagram and TikTok. On a connected channel, approval publishes at once. On any other channel, copy the text, download the image and publish.'}
       formatTime={(v) => formatShortDateTime(v, ADMIN_DATE_MARKET)}>
-      <article className="av-card" data-testid="admin-social">{body}</article>
+      <article className="av-card" data-testid="admin-social">{withReturn}</article>
     </AdminScreenFrame>
   );
 }

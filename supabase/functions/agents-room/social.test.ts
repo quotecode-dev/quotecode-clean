@@ -325,3 +325,67 @@ describe('the agents room list fills the library images of the posts already wai
     expect(JSON.stringify(posts(d).map((a) => a.payload))).toBe(before);
   });
 });
+
+// tiktok1130 (Owner console 2026-11-30, typed incl. L-22: "בניית פרסום אוטומטי לטיקטוק בחדר הסוכנים לשני החשבונות ... בלי לפרסם שום סרטון לציבור
+// בלי אישור"): a connected TikTok account publishes on approve, only with the Owner's TikTok choices; an unconnected one stays manual
+describe('TikTok automatic posting (Owner 2026-11-30, L-22)', () => {
+  const creator = { nickname: 'Tekango ישראל', username: 'tekangoisrael', privacyOptions: ['SELF_ONLY'], commentDisabled: false };
+  const tiktok = (connected: string[] = ['tt_il']) => ({
+    connected: vi.fn(async () => connected.map((channel) => ({ channel, displayName: 'Tekango ישראל' }))),
+    authUrl: vi.fn(async (channel: string) => `https://www.tiktok.com/v2/auth/authorize/?state=${channel}`),
+    connect: vi.fn(async () => ({ channel: 'tt_il', displayName: 'Tekango ישראל' })),
+    creatorInfo: vi.fn(async () => creator),
+  });
+  const ttPost = async (d: ReturnType<typeof deps>) => {
+    await handle({ action: 'run', agent: 'social' }, d, paths);
+    return posts(d).find((x) => x.payload.channel === 'tt_il')!;
+  };
+  it('the posts list shows the connected TikTok accounts; a connected one publishes on approve', async () => {
+    const d = deps({ tiktok: tiktok() });
+    (d.can as ReturnType<typeof vi.fn>).mockResolvedValue(true);
+    const r = await handle({ action: 'social_state' }, d, paths);
+    expect(r.body).toMatchObject({ autoChannels: ['tt_il'], tiktok: { configured: true, accounts: [{ channel: 'tt_il', displayName: 'Tekango ישראל' }] } });
+  });
+  it('approve without the TikTok choices, or with a privacy level the account does not offer: refused, nothing published', async () => {
+    const d = deps({ tiktok: tiktok() });
+    const a = await ttPost(d);
+    const digest = socialPostDigest(a.payload);
+    expect((await handle({ action: 'decide', id: a.id, decision: 'approve', digest }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_options' });
+    expect((await handle({ action: 'decide', id: a.id, decision: 'approve', digest, tiktok: { privacy_level: 'PUBLIC_TO_EVERYONE' } }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_privacy' });
+    expect(d.publishSocial).not.toHaveBeenCalled();
+    expect(d.actions.get(a.id)!.status).toBe('proposed');
+  });
+  it('approve with the choices: the choices are kept on the post and the post is published once', async () => {
+    const d = deps({ tiktok: tiktok(), publishSocial: vi.fn(async () => ({ url: 'https://www.tiktok.com/@tekangoisrael', id: 'p_1' })) });
+    const a = await ttPost(d);
+    const r = await handle({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(a.payload), tiktok: { privacy_level: 'SELF_ONLY', allow_comment: true } }, d, paths);
+    expect(r.body).toMatchObject({ ok: true, status: 'published' });
+    expect(d.publishSocial).toHaveBeenCalledTimes(1);
+    const [channel, payload] = (d.publishSocial as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(channel).toBe('tt_il');
+    expect(payload.tiktok_options).toEqual({ privacy_level: 'SELF_ONLY', allow_comment: true, commercial: false, your_brand: false, branded: false });
+    expect(d.actions.get(a.id)!.status).toBe('done');
+  });
+  it('a TikTok account that is not connected stays manual: approve = ready, no choices needed', async () => {
+    const d = deps({ tiktok: tiktok([]) });
+    const a = await ttPost(d);
+    expect((await handle({ action: 'decide', id: a.id, decision: 'approve', digest: socialPostDigest(a.payload) }, d, paths)).body).toMatchObject({ ok: true, status: 'ready' });
+    expect(d.publishSocial).not.toHaveBeenCalled();
+  });
+  it('connecting: the consent address for a valid account only; the supervisor needs both social permissions', async () => {
+    const t = tiktok(); const d = deps({ tiktok: t });
+    expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_intl' }, d, paths)).body).toEqual({ ok: true, url: 'https://www.tiktok.com/v2/auth/authorize/?state=tt_intl' });
+    expect((await handle({ action: 'tiktok_auth_url', channel: 'fb_il' }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_channel' });
+    expect((await handle({ action: 'tiktok_connect', code: 'c', state: 's' }, d, paths)).body).toEqual({ ok: true, channel: 'tt_il', displayName: 'Tekango ישראל' });
+    expect((await handle({ action: 'tiktok_creator_info', channel: 'tt_il' }, d, paths)).body).toEqual({ ok: true, creator });
+    const sup = deps({ tiktok: t, caller: vi.fn(async () => null) as never });
+    (sup.can as ReturnType<typeof vi.fn>).mockImplementation(async (p: string) => p === 'social.view');
+    expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, sup, paths)).status).toBe(403);
+    (sup.can as ReturnType<typeof vi.fn>).mockResolvedValue(true);
+    expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, sup, paths)).status).toBe(200);
+  });
+  it('no app secrets: the TikTok actions say it is not configured', async () => {
+    const d = deps();
+    expect((await handle({ action: 'tiktok_auth_url', channel: 'tt_il' }, d, paths)).body).toMatchObject({ ok: false, code: 'tiktok_not_configured' });
+  });
+});
