@@ -978,36 +978,6 @@ export const PRODUCT_HOW_TO = Object.freeze([
       { file: 'src/pages/Dashboard.jsx', labels: ['משימות', 'Tasks'] },
     ],
   },
-  // Owner console 2026-12-04 (night release B, typed: "מאשר שחרור ב׳ במשימת הלילה: תיקון שלוש התשובות החלקיות בצ׳אט, כולל שינוי ב-L-14
-  // ו-L-17 ..."): "How do I create a follow-up for a hot quote?" got only the Statistics description. The follow-up has its own steps
-  // (StatisticsTab.jsx hot-follow-up -> the task form pre-linked to the quote, TasksTab.jsx); chat-ai index.ts picks this entry by its id
-  // for a follow-up question about Statistics (quote_statistics is not one of the 38 how-to capability ids). No capability id: it is picked
-  // only by its id, never by word matching (it would otherwise take plain task questions, e.g. "How do I create tasks on the dashboard?").
-  {
-    id: 'hot_quote_follow_up',
-    capabilityIds: [],
-    he: {
-      task: 'משימת מעקב להצעה חמה',
-      steps: [
-        'פותחים את "סטטיסטיקה" מתפריט הצד (בטלפון: "עוד" ← "סטטיסטיקה").',
-        'ברשימה "הצעות חמות" (הצעות שנצפו 3 פעמים ויותר וטרם אושרו) לוחצים "יצירת משימת מעקב" בשורה של ההצעה.',
-        'נפתח טופס משימה שכבר מקושר להצעה וללקוח. משלימים את הפרטים ולוחצים "שמירה" - שום דבר לא נוצר לפני השמירה.',
-      ],
-    },
-    en: {
-      task: 'A follow-up task for a hot quote',
-      steps: [
-        'Open "Statistics" from the sidebar (on mobile: "More" → "Statistics").',
-        'In the "Hot quotes" list (quotes viewed 3+ times and not yet approved) click "Create follow-up task" on the quote\'s row.',
-        'A task form opens, already linked to the quote and its client. Complete the details and click "Save" - nothing is created before you save.',
-      ],
-    },
-    evidence: [
-      { file: 'src/components/StatisticsTab.jsx', labels: ["הצעות חמות","Hot quotes","יצירת משימת מעקב","Create follow-up task"] },
-      { file: 'src/components/TasksTab.jsx', labels: ["שמירה","Save"] },
-      { file: 'src/pages/Dashboard.jsx', labels: ["סטטיסטיקה","Statistics","עוד","More"] },
-    ],
-  },
   {
     id: 'password_reset',
     capabilityIds: ['dashboard_overview'],
@@ -1424,37 +1394,6 @@ export const PRODUCT_HOW_TO = Object.freeze([
     evidence: [
       { file: 'src/components/QuotesTab.jsx', labels: ["פתיחה","Open","עריכה","Edit","לא ניתן לערוך הצעה חתומה","Cannot edit a signed quote","סימון כשולמה","Mark as paid"] },
       { file: 'src/components/QuoteForm.jsx', labels: ["פרטים נוספים להצעה (לא חובה)","More quote details (optional)","מצב ההצעה","Quote status","נשלחה","Sent","אושרה","Approved","שולמה","Paid","שמירת ההצעה","Save the quote"] },
-      { file: 'src/pages/Dashboard.jsx', labels: ["הצעות מחיר","Quotes"] },
-    ],
-  },
-  // Owner console 2026-12-04 (night release B, typed: "מאשר שחרור ב׳ במשימת הלילה: תיקון שלוש התשובות החלקיות בצ׳אט, כולל שינוי ב-L-14
-  // ו-L-17 ..."): "איך מסמנים שהלקוח שילם?" was answered without "only an approved / signed quote" - the paid marking has its own steps
-  // (quoteLock.js canMarkQuotePaid: status "approved" only; a signed quote is approved). The titles avoid "quote" / "כשולמה" so a general
-  // status question ("איך מסמנים הצעה כשולמה?", "How do I mark a quote as paid?") keeps the status steps above.
-  {
-    id: 'quote_mark_paid',
-    capabilityIds: ['quote_status'],
-    he: {
-      task: 'כשהלקוח שילם: סימון התשלום',
-      steps: [
-        'ברשימת "הצעות מחיר" פותחים את תפריט ⋯ של ההצעה, לוחצים "סימון כשולמה" ומאשרים.',
-        'בתפריט מופיע "סימון כשולמה" רק בהצעה שאושרה או שהלקוח חתם עליה. אחרי הסימון אי אפשר לחזור ל"אושרה", והצעה ששולמה נעולה לגמרי.',
-        'הצעה שעדיין לא אושרה מסמנים ב"עריכה": ב"מצב ההצעה" בוחרים "שולמה" ולוחצים "שמירת ההצעה".',
-        'הסימון ידני בלבד: TEKANGO לא גובה את התשלום ולא מפיקה קבלה.',
-      ],
-    },
-    en: {
-      task: 'When the client has paid: marking the payment',
-      steps: [
-        'In the "Quotes" list open the quote\'s ⋯ menu, click "Mark as paid" and confirm.',
-        'The menu shows "Mark as paid" only for a quote that is approved or signed by the client. After marking it you cannot go back to "Approved", and a paid quote is fully locked.',
-        'A quote that is not approved yet is marked in "Edit": in "Quote status" choose "Paid" and click "Save the quote".',
-        'The marking is manual only: TEKANGO does not collect the payment or issue a receipt.',
-      ],
-    },
-    evidence: [
-      { file: 'src/components/QuotesTab.jsx', labels: ["סימון כשולמה","Mark as paid","עריכה","Edit"] },
-      { file: 'src/components/QuoteForm.jsx', labels: ["אושרה","Approved","מצב ההצעה","Quote status","שולמה","Paid","שמירת ההצעה","Save the quote"] },
       { file: 'src/pages/Dashboard.jsx', labels: ["הצעות מחיר","Quotes"] },
     ],
   },

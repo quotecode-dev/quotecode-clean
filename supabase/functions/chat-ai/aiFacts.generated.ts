@@ -2299,26 +2299,6 @@ export const AI_FACTS = {
       }
     },
     {
-      "id": "hot_quote_follow_up",
-      "capabilityIds": [],
-      "he": {
-        "task": "משימת מעקב להצעה חמה",
-        "steps": [
-          "פותחים את \"סטטיסטיקה\" מתפריט הצד (בטלפון: \"עוד\" ← \"סטטיסטיקה\").",
-          "ברשימה \"הצעות חמות\" (הצעות שנצפו 3 פעמים ויותר וטרם אושרו) לוחצים \"יצירת משימת מעקב\" בשורה של ההצעה.",
-          "נפתח טופס משימה שכבר מקושר להצעה וללקוח. משלימים את הפרטים ולוחצים \"שמירה\" - שום דבר לא נוצר לפני השמירה."
-        ]
-      },
-      "en": {
-        "task": "A follow-up task for a hot quote",
-        "steps": [
-          "Open \"Statistics\" from the sidebar (on mobile: \"More\" → \"Statistics\").",
-          "In the \"Hot quotes\" list (quotes viewed 3+ times and not yet approved) click \"Create follow-up task\" on the quote's row.",
-          "A task form opens, already linked to the quote and its client. Complete the details and click \"Save\" - nothing is created before you save."
-        ]
-      }
-    },
-    {
       "id": "password_reset",
       "capabilityIds": [
         "dashboard_overview"
@@ -2714,30 +2694,6 @@ export const AI_FACTS = {
           "In the \"Quotes\" list click the quote's row, then \"Edit\".",
           "In \"More quote details (optional)\", choose \"Quote status\", then choose \"Sent\", \"Approved\" or \"Paid\" and click \"Save the quote\". The status only marks the quote; it does not collect payment.",
           "A quote that is approved or signed by the client is locked for editing (\"Cannot edit a signed quote\"). When the client has paid, open the row's ⋯ menu in the quote list, click \"Mark as paid\" and confirm. After marking it you cannot go back to \"Approved\", and a paid quote is fully locked."
-        ]
-      }
-    },
-    {
-      "id": "quote_mark_paid",
-      "capabilityIds": [
-        "quote_status"
-      ],
-      "he": {
-        "task": "כשהלקוח שילם: סימון התשלום",
-        "steps": [
-          "ברשימת \"הצעות מחיר\" פותחים את תפריט ⋯ של ההצעה, לוחצים \"סימון כשולמה\" ומאשרים.",
-          "בתפריט מופיע \"סימון כשולמה\" רק בהצעה שאושרה או שהלקוח חתם עליה. אחרי הסימון אי אפשר לחזור ל\"אושרה\", והצעה ששולמה נעולה לגמרי.",
-          "הצעה שעדיין לא אושרה מסמנים ב\"עריכה\": ב\"מצב ההצעה\" בוחרים \"שולמה\" ולוחצים \"שמירת ההצעה\".",
-          "הסימון ידני בלבד: TEKANGO לא גובה את התשלום ולא מפיקה קבלה."
-        ]
-      },
-      "en": {
-        "task": "When the client has paid: marking the payment",
-        "steps": [
-          "In the \"Quotes\" list open the quote's ⋯ menu, click \"Mark as paid\" and confirm.",
-          "The menu shows \"Mark as paid\" only for a quote that is approved or signed by the client. After marking it you cannot go back to \"Approved\", and a paid quote is fully locked.",
-          "A quote that is not approved yet is marked in \"Edit\": in \"Quote status\" choose \"Paid\" and click \"Save the quote\".",
-          "The marking is manual only: TEKANGO does not collect the payment or issue a receipt."
         ]
       }
     },

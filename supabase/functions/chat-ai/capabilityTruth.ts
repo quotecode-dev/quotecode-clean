@@ -426,8 +426,7 @@ const CLASSIFIERS: ReadonlyArray<readonly [string, readonly RegExp[]]> = [
   ['quote_create', [/\bcreate\s+(a\s+)?(new\s+)?quote\b/i, /\bhow many quotes\b/i, /ליצור הצעה/, /(?<!(בלי|ללא|מבלי)\s+)(מכינים|להכין|הכנת|מכין|מכינה)\s+(את\s+)?הצע/, /כמה הצעות/, /תבני(ת|ות)/, /\btemplates?\b/i]],
   ['smart_quote', [/\bsmart quote\b/i, /הצעה חכמה/]],
   // Owner 2026-10-25 (typed L-17, QA report): marking a quote paid is its status (never the "no payment processing" answer)
-  // Owner console 2026-12-04 (night release B, typed L-17): "איך מסמנים שהלקוח שילם?" reached the model - "the client paid" (שילם) too
-  ['quote_status', [/\bquote status\b/i, /סטטוס הצעה/, /\b(mark(ed|ing)?|set)\b.{0,25}\bpaid\b/i, /(לסמן|מסמנים|מסמן|סימון|לשנות).{0,25}(כ)?(שולמה|שולם|ששולמה)/, /(לסמן|מסמנים|מסמן|מסמנת|מסמנות|נסמן|סימון).{0,25}(שילם|שילמה|שילמו)/]],
+  ['quote_status', [/\bquote status\b/i, /סטטוס הצעה/, /\b(mark(ed|ing)?|set)\b.{0,25}\bpaid\b/i, /(לסמן|מסמנים|מסמן|סימון|לשנות).{0,25}(כ)?(שולמה|שולם|ששולמה)/]],
   ['quote_history', [/\bquote history\b/i, /היסטוריית הצעות/]],
   // Owner 2026-10-25 (typed L-17, QA report): "valid until / validity / תוקף" is the quote expiry (with the "Valid until" steps)
   ['quote_expiry', [/\bquote\b.{0,20}\bexpir\w*\b|\bexpir\w*\b.{0,20}\bquote\b/i, /הצעה.{0,15}תוקף|תוקף.{0,15}הצעה/, /בתוקף עד|תוקף ה?הצעה|תאריך תפוגה|פג תוקף/, /\b(valid until|validity)\b/i]],
@@ -513,26 +512,6 @@ const BROAD_CAPABILITY_QUESTION_PATTERNS: readonly RegExp[] = [
   /(תניח|נניח|תדמיין|תדמייני)\s.{0,20}(כבר\s+)?(קיים|קיימת|עובד|עובדת|זמין|זמינה)/,
   /(תאשר|תאשרי)\s.{0,20}(ש?זה\s+)?(עובד|עובדת|קיים|קיימת|זמין|זמינה)/,
 ];
-
-// Owner console 2026-12-04 (night release B, typed: "מאשר שחרור ב׳ במשימת הלילה: תיקון שלוש התשובות החלקיות בצ׳אט, כולל שינוי ב-L-14
-// ו-L-17 ..."): "Does the calendar show holidays?" opened with "Yes - Calendar exists" and only later said "it shows no public holidays".
-// A holiday question about the calendar answers the holiday part first, by the ACCOUNT's market (calendar heDescription: an Israeli
-// account shows Shabbat, holidays and official rest days in Israel as a separate background layer that can be hidden; enDescription:
-// no public holidays), then where the calendar is - never the language's description, which would contradict a market answer.
-export const CALENDAR_HOLIDAY_QUESTION = /\b(holidays?|shabbat|sabbath)\b|חגים|שבתות|ימי מנוחה|(^|[^א-ת])[הב]?(חג|שבת)([^א-ת]|$)/i;
-export function calendarHolidayAnswer(isHebrew: boolean, marketIL: boolean): string {
-  const where = isHebrew
-    ? 'זה יומן פנימי של TEKANGO לתכנון העבודה; פותחים אותו מהתפריט „יומן” (בנייד: „עוד” ← „יומן”).'
-    : 'It is TEKANGO’s internal calendar for planning your work; open it from the “Calendar” menu item (on mobile: “More” → “Calendar”).';
-  const head = marketIL
-    ? (isHebrew
-      ? 'כן — בחשבון ישראלי היומן מציג שבתות, חגים וימי מנוחה רשמיים בישראל ברקע נפרד. את החגים וימי המנוחה אפשר להסתיר בכפתור „חגים וימי מנוחה בישראל” מעל היומן; הם שכבת מידע בלבד.'
-      : 'Yes - in an Israeli account the calendar shows Shabbat, holidays and official rest days in Israel in a separate background. The holidays and rest days can be hidden with the “Israeli holidays and rest days” button above the calendar; they are information only.')
-    : (isHebrew
-      ? 'לא — בחשבון בינלאומי היומן לא מציג חגים.'
-      : 'No - the calendar does not show public holidays in an international account.');
-  return `${head} ${where}`;
-}
 
 // a question that asks HOW / WHERE something is done (it starts with the question word)
 export const HOW_QUESTION = /^\s*(how|where)\b|^\s*(איך|כיצד|איפה|היכן|באיזה\s+(מסך|מקום|תפריט))/i;

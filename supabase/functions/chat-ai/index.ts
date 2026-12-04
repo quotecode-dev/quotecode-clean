@@ -15,8 +15,8 @@ import { asksSmartPackUsage, smartPackUsageAnswer, asksBillingProblem, billingPr
 import { paymentTruthApplies, classifyPaymentIntent, resolvePaymentTruthResponse, subscriptionPurchaseOpen } from "./paymentTruth.ts";
 import { AI_FACTS } from "./aiFacts.generated.ts";
 import { invoicingTruthApplies, classifyInvoicingIntent, resolveInvoicingTruthResponse } from "./invoicingTruth.ts";
-import { capabilityTruthApplies, classifyCapabilityIntent, classifyBroadCapabilityQuestionSignal, resolveBroadCapabilityClarification, resolveCapabilityTruthResponse, BUILD_QUOTE_REQUEST, QUOTE_FROM_FILE_REQUEST, quoteFromFileAnswer, HOW_QUESTION, WHY_QUESTION, CALENDAR_HOLIDAY_QUESTION, calendarHolidayAnswer } from "./capabilityTruth.ts";
-import { howToStepsForCapability, howToStepsById, howToText } from "./howToTruth.ts";
+import { capabilityTruthApplies, classifyCapabilityIntent, classifyBroadCapabilityQuestionSignal, resolveBroadCapabilityClarification, resolveCapabilityTruthResponse, BUILD_QUOTE_REQUEST, QUOTE_FROM_FILE_REQUEST, quoteFromFileAnswer, HOW_QUESTION, WHY_QUESTION } from "./capabilityTruth.ts";
+import { howToStepsForCapability, howToText } from "./howToTruth.ts";
 import { classifyAccountMarketIntent, formatAccountMarketAnswer } from "./marketTruth.ts";
 import { buildAccountMarketFactPayload, NO_ACCOUNT_FACTS, type PayloadAccountFacts } from "./productTruthPayload.ts";
 import type { ChatFactPayload } from "../_shared/aiChatContract.ts";
@@ -459,16 +459,7 @@ serve(async (req) => {
         // say it (attachments said it twice) - and also for the AI smart quote (it was missing)
         const smartPackFeature = truthStatus === 'SMART_PACK' || capabilityId === 'smart_quote';
         const withSmartPack = (text: string) => (smartPackFeature && !/חכם פלוס|SMART PACK/.test(text) ? `${text}\n\n${smartPackLine}` : text);
-        // Owner console 2026-12-04 (night release B, typed L-17): a holiday question about the available calendar answers the holiday part
-        // first, by the account's market (capabilityTruth.ts calendarHolidayAnswer) - never "yes - Calendar exists ... no public holidays"; it leads the steps
-        const holidayAnswer = capabilityId === 'calendar' && truthStatus === 'AVAILABLE' && CALENDAR_HOLIDAY_QUESTION.test(lastUserMessage)
-          ? calendarHolidayAnswer(isHebrew, marketIL) : '';
-        // the same line: "how do I create a follow-up for a hot quote?" (Statistics) gets the follow-up steps, picked by the entry id
-        // ("a follow-up TASK for a hot quote" is classified manual_tasks first - it gets the same steps when it names a hot quote)
-        const followUpAnswer = truthStatus === 'AVAILABLE' && HOW_QUESTION.test(lastUserMessage) && /follow[\s-]?up|מעקב/i.test(lastUserMessage)
-          && (capabilityId === 'quote_statistics' || (capabilityId === 'manual_tasks' && /\bhot quotes?\b|הצע(ה|ות) חמ(ה|ות)/i.test(lastUserMessage)))
-          ? howToStepsById('hot_quote_follow_up', isHebrew, AI_FACTS.howTo, marketIL) : '';
-        const stepsAnswer = holidayAnswer || followUpAnswer || (!steps ? '' : truthStatus === 'PLAN_LOCKED' ? `${capabilityTruth.answer}\n\n${steps}` : withSmartPack(steps));
+        const stepsAnswer = !steps ? '' : truthStatus === 'PLAN_LOCKED' ? `${capabilityTruth.answer}\n\n${steps}` : withSmartPack(steps);
         // a "how" question about an available capability with no verified steps: its description, without the "yes - X exists" opener
         const describeOnly = !shortFile && !steps && matched && truthStatus === 'AVAILABLE' && capabilityTruth.factPayload.requiredRole === null
           && (HOW_QUESTION.test(lastUserMessage) || WHY_QUESTION.test(lastUserMessage))
