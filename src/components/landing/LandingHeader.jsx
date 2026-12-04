@@ -3,8 +3,8 @@
 // (HE right, EN left) with the section links, sign-in and forgot password.
 // No visible HE/EN switch (Owner 2026-10-05): the locale routes /he and /en, the locale auth links and the
 // canonical/hreflang alternates stay; only the visible cross-language link is gone (header and drawer, every width).
-// Action placement (Owner 2026-10-05): HE = logo AND sign-in/trial actions on the physical right; EN = logo on the left,
-// sign-in/sign-up actions on the right (CSS order in landing.css, `.tl-landing[dir='rtl']`).
+// Action placement (Owner 2026-10-06 for HE, 2026-12-04 for EN - exact mirrors): the logo at the start edge, the section links
+// right after it, the sign-in / trial actions at the far end (landing.css `.tl-actions { margin-inline-start: auto }`).
 // The drawer is closed on the server render (SSR-safe); Escape / backdrop close it and focus returns to the opener.
 import { useEffect, useRef, useState } from 'react';
 import { Menu, X, LogIn, KeyRound } from 'lucide-react';

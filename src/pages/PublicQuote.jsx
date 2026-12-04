@@ -145,7 +145,10 @@ export default function PublicQuote({ quoteData, presentation = null, previewMod
   // as presentation.detail. A public page without either keeps its existing default (Compact).
   const presentationDetail = previewMode && (presentation?.detail === 'compact' || presentation?.detail === 'expanded') ? presentation.detail : null;
   const docDetail = detail === 'compact' || detail === 'expanded' ? detail : presentationDetail;
-  const [approved, setApproved] = useState(quote.status === 'approved' || Boolean(quote.signature));
+  // Owner console 2026-12-04 (night release A, typed L-24: "הצעה במצב "שולם" בלי חלון חתימה"): a quote the business marked paid is done
+  // for the customer - no signing panel (the server refuses a signature on it). Paid without a signature never claims a signature.
+  const paidUnsigned = quote.status === 'paid' && !quote.signature;
+  const [approved, setApproved] = useState(quote.status === 'approved' || quote.status === 'paid' || Boolean(quote.signature));
   const [signatureWarning, setSignatureWarning] = useState(false);
   const [approveToast, setApproveToast] = useState(null);
   // חוק ברזל (Public Quote Section-Level Smart Dropdown task, supersedes the
@@ -646,7 +649,7 @@ export default function PublicQuote({ quoteData, presentation = null, previewMod
   const letterhead = (
     <PublicQuoteHeader
       variant={docStyle}
-      approved={approved}
+      approved={approved && !paidUnsigned} /* 2026-12-04 (L-24): no "Signed" chip on a quote that was never signed */
       isHebrew={isHebrew}
       bizLogo={bizLogo}
       bizName={bizName}
@@ -953,7 +956,14 @@ export default function PublicQuote({ quoteData, presentation = null, previewMod
   // just sent) is shown, with the signer name/time captured at that moment; a later visit shows the generic label.
   const signatureSrc = justSignedImageDataUrl || quote.signature;
   let approvalRecord = null;
-  if (approved) {
+  if (approved && paidUnsigned) {
+    // Owner console 2026-12-04 (L-24): marked paid by the business, never signed - the record says approved only
+    approvalRecord = (
+      <div className="pq-section pq-approval pq-approval-signed" style={{ textAlign: 'start' }} data-testid="pq-approval-paid-unsigned">
+        <div className="pq-approval-title">✓ הצעת המחיר אושרה.</div>
+      </div>
+    );
+  } else if (approved) {
     approvalRecord = (
       <div className="pq-section pq-approval pq-approval-signed" style={{ textAlign: 'start' }}>
         <div className="pq-approval-title">✓ הצעת המחיר אושרה ונחתמה.</div>

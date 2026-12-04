@@ -1135,6 +1135,10 @@
     "interactive": 0,
     "markers": 0
   },
+  "src/utils/expenseCategory.js": {
+    "interactive": 0,
+    "markers": 0
+  },
   "src/utils/fieldFullText.js": {
     "interactive": 0,
     "markers": 0

@@ -57,6 +57,7 @@ import { formatQuoteFallback } from '../utils/quoteNumber';
 import { sortQuotes } from '../utils/quoteListSort';
 import { quoteMatchesSearch } from '../utils/quoteSearch';
 import { formatMoney, formatMoneyForCurrency, totalsByQuoteCurrency, normalizeQuoteCurrency } from '../utils/money';
+import { DEFAULT_EXPENSE_CATEGORY, expenseCategoryLabel } from '../utils/expenseCategory';
 import { defaultGroupName, groupWord } from '../utils/quoteGroups';
 import { CurrencyTotals } from '../components/NumericValue';
 import { compareClients } from '../utils/clientSort';
@@ -1304,7 +1305,8 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
 
   const [expenseDesc, setExpenseDesc] = useState('');
   const [expenseAmount, setExpenseAmount] = useState('');
-  const [expenseCategory, setExpenseCategory] = useState(isHebrew ? 'ענן / תשתית' : 'Cloud / Infrastructure');
+  // Owner console 2026-12-04 (night release A): the default is the first value of the category list - the saved value is what the list shows
+  const [expenseCategory, setExpenseCategory] = useState(DEFAULT_EXPENSE_CATEGORY);
   const [isRecurring, setIsRecurring] = useState(false);
 
   const [pendingEmailQuote, setPendingEmailQuote] = useState(null);
@@ -2757,7 +2759,7 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
     const exportData = filteredExpensesForReport.map(e => ({
       ID: e.id,
       Description: e.description,
-      Category: e.category,
+      Category: expenseCategoryLabel(e.category, isHebrew),
       Amount: e.amount,
       Date: e.expense_date,
       Recurring: e.is_recurring ? 'Yes' : 'No'

@@ -135,7 +135,8 @@ export default function SmartPublicQuote() {
   }, [id, capabilityToken, requestBody]);
   // not for a signed / expired quote (nothing can be signed there any more)
   const liveVersion = state.status === 'ready' && !signedHere && typeof state.dto?.version === 'string' && !state.dto?.output_channel
-    && !state.dto?.quote?.signature && state.dto?.quote?.is_expired !== true ? state.dto.version : null;
+    && !state.dto?.quote?.signature && state.dto?.quote?.is_expired !== true
+    && state.dto?.quote?.status !== 'paid' /* 2026-12-04 (L-24): a paid quote cannot be signed - no "review and sign again" */ ? state.dto.version : null;
   useEffect(() => {
     if (!liveVersion) return undefined;
     let stopped = false;
