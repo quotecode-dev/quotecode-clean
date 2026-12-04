@@ -56,13 +56,12 @@
 .tl-nav { max-width: 1050px; margin: 0 auto; height: 72px; padding: 0 20px; display: flex; align-items: center; gap: 18px; }
 .tl-logo { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 44px; }
 .tl-logo img { height: 30px !important; width: auto !important; }
-.tl-menu { display: flex; align-items: center; gap: 22px; margin-inline-start: 0; }
+.tl-menu { display: flex; align-items: center; gap: 22px; margin-inline-start: auto; }
 .tl-menu-link { display: inline-flex; align-items: center; min-height: 44px; color: #34434a !important; text-decoration: none; font-size: 15px; padding: 0 2px; } /* local fix 6: 44px target (was ~42px) */
 .tl-menu-link:hover { color: var(--tl-btn) !important; }
-.tl-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-inline-start: auto; }
-/* Header placement - Owner instruction 2026-10-06 for Hebrew, extended to English by the Owner console 2026-12-04 (night release A,
-   typed "הקישורים בדף הבית באנגלית צמודים ללוגו"): both languages are exact mirrors.
-   EN (LTR): logo far LEFT, the section links immediately after it, sign-in / trial actions far RIGHT.
+.tl-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+/* Header placement - latest Owner instruction (2026-10-06, supersedes the 2026-10-05 "actions next to the logo" reading):
+   EN (LTR): logo far left, section links in the middle, sign-in / trial actions far right (unchanged).
    HE (RTL): logo far RIGHT, the section links immediately after it (right to left), sign-in / trial actions far LEFT.
    DOM order (logo, links, actions) = visual order = focus order in both locales; no CSS order override. */
 .tl-landing[dir='rtl'] .tl-menu { margin-inline-start: 0; }

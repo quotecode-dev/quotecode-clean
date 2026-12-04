@@ -75,7 +75,7 @@ export default function ServiceScheduleFields({ value, onChange, state = 'ready'
           <HelpCircle inline testId="sq-help-service-time" label={L(['הסבר: שעת הגעה', 'Explain: arrival time'])}
             text={L(['השעה המתוכננת להגעה. אפשר לבחור שעה אחרי שבוחרים תאריך.', 'The planned arrival time. You can choose a time after choosing a date.'])} />
         </div>
-        <input id="sq-service-time" data-testid="service-time" className="qt-input" type="time" step={60} value={v.time} onChange={(e) => onChange({ ...v, time: e.target.value })} data-lang={isHebrew ? 'he' : 'en'} disabled={disabled || !v.date} style={timeAtom} />
+        <input id="sq-service-time" data-testid="service-time" className="qt-input" type="time" step={60} value={v.time} onChange={(e) => onChange({ ...v, time: e.target.value })} disabled={disabled || !v.date} style={timeAtom} />
       </div>
       {note && <div data-testid="service-schedule-note" role="status" style={{ fontSize: '0.75rem', fontWeight: 600, color: state === 'loading' ? '#64748b' : '#9a3412' }}>{L(note)}</div>}
     </div>

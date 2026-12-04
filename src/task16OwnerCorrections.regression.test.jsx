@@ -63,15 +63,6 @@ describe('F1 landing - no visible HE/EN switch; routes, auth links and alternate
     expect(css).not.toMatch(/\.tl-landing\[dir='rtl'\] \.tl-actions \{ margin-inline-start: 0; \}/);
   });
 
-  // Owner console 2026-12-04 (night release A, typed "הקישורים בדף הבית באנגלית צמודים ללוגו"): EN is the exact mirror of HE -
-  // logo far left -> section links right after it -> sign-in / trial far right (the base rules, no direction override)
-  it('EN: logo far left, section links right after it, sign-in/trial far right (the mirror of HE)', () => {
-    const css = read('src/components/landing/landing.css');
-    expect(css).toMatch(/\n\.tl-menu \{ display: flex; align-items: center; gap: 22px; margin-inline-start: 0; \}/);
-    expect(css).toMatch(/\n\.tl-actions \{ display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-inline-start: auto; \}/);
-    expect(css).not.toMatch(/\.tl-landing\[dir='ltr'\] \.tl-(menu|actions) \{/);
-  });
-
   it('landing section text starts on the language side (no centred closing band)', () => {
     const css = read('src/components/landing/landing.css');
     const closing = css.match(/\.tl-closing \{[^}]*\}/)[0];

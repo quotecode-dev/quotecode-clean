@@ -3,7 +3,6 @@
 // ==============================================================================
 
 import { useState, useEffect } from 'react';
-import { normalizeExpenseCategory, DEFAULT_EXPENSE_CATEGORY } from '../utils/expenseCategory';
 
 export default function EditExpenseModal({ isOpen, onClose, expense, onSave, isHebrew }) {
   const [description, setDescription] = useState('');
@@ -15,8 +14,7 @@ export default function EditExpenseModal({ isOpen, onClose, expense, onSave, isH
     if (expense) {
       setDescription(expense.description || '');
       setAmount(expense.amount || '');
-      // Owner console 2026-12-04 (night release A): an older spelling opens as the list value it means (the list shows what is saved)
-      setCategory(normalizeExpenseCategory(expense.category) || expense.category || DEFAULT_EXPENSE_CATEGORY);
+      setCategory(expense.category || 'Hosting / Cloud');
       setIsRecurring(expense.is_recurring || false);
     }
   }, [expense]);

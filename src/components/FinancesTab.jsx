@@ -10,7 +10,6 @@ import { ReceiptText, Download, Pencil, Trash2, Repeat, FileText, Wallet, Trendi
 import { APP as NEON, appHeadingTextStyle as neonGlowTextStyle, APP_STATUS, RADIUS, SHADOW } from '../theme/neonTheme';
 import { formatShortDate } from '../utils/shortDate';
 import { QUOTE_CURRENCY_SYMBOLS } from '../utils/money';
-import { expenseCategoryLabel } from '../utils/expenseCategory';
 
 // PRODUCT_TRUTH_CAPABILITY: finance_views
 export default function FinancesTab({
@@ -184,33 +183,27 @@ export default function FinancesTab({
 
       {/* חוק ברזל (§I3): תרשים אמיתי כשיש נתונים; מצב-ריק קומפקטי ומכוון
           כשאין (לא צירי-תרשים ריקים וגדולים). */}
-      <div className="pf-m-surface" style={{ background: NEON.bgCard, padding: '12px', borderRadius: '10px', border: `1px solid ${NEON.border}`, marginBottom: '20px', height: hasChartData ? '260px' : 'auto' }} dir="ltr" data-chart-lang={isHebrew ? 'he' : 'en'}>
+      <div className="pf-m-surface" style={{ background: NEON.bgCard, padding: '12px', borderRadius: '10px', border: `1px solid ${NEON.border}`, marginBottom: '20px', height: hasChartData ? '260px' : 'auto' }} dir="ltr">
          <h2 style={{ fontSize: '0.9rem', fontWeight: '800', margin: 0, marginBottom: '12px', textAlign: isHebrew ? 'right' : 'left', ...neonGlowTextStyle }}>{isHebrew ? 'סקירה שנתית - הכנסות מול הוצאות' : 'Yearly Overview - Income vs Expenses'}</h2>
          {hasChartData ? (
            <ResponsiveContainer width="100%" height="100%">
-             {/* Owner console 2026-12-04 (night release A, typed "שיקוף הגרף בפיננסים בעברית"): in Hebrew the months run right to
-                 left (January on the right) and the amounts axis sits on the right; English unchanged */}
-             <BarChart data={chartData} margin={isHebrew ? { top: 5, right: 0, left: 15, bottom: 20 } : { top: 5, right: 15, left: 0, bottom: 20 }}>
+             <BarChart data={chartData} margin={{ top: 5, right: 15, left: 0, bottom: 20 }}>
                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={NEON.divider} />
-               <XAxis dataKey="name" reversed={isHebrew} stroke={NEON.textMuted} tick={{ fill: NEON.textMuted, fontSize: 12 }} {...(phoneMonthTicks ? { ticks: phoneMonthTicks, interval: 0 } : {})} />
-               <YAxis width={78} orientation={isHebrew ? 'right' : 'left'} stroke={NEON.textMuted} tick={{ fill: NEON.textMuted, fontSize: 12 }} />
+               <XAxis dataKey="name" stroke={NEON.textMuted} tick={{ fill: NEON.textMuted, fontSize: 12 }} {...(phoneMonthTicks ? { ticks: phoneMonthTicks, interval: 0 } : {})} />
+               <YAxis width={78} stroke={NEON.textMuted} tick={{ fill: NEON.textMuted, fontSize: 12 }} />
                <Tooltip
                  formatter={(value, _name, item) => {
                    const cur = String(item?.dataKey || '').startsWith('Income_') ? String(item.dataKey).slice(7) : null;
                    return cur ? `${QUOTE_CURRENCY_SYMBOLS[cur]}${formatMoneyDisplay(value, cur)}` : `${sym}${formatMoneyDisplay(value)}`;
                  }}
-                 reverseDirection={{ x: isHebrew, y: false }}
-                 contentStyle={{ background: NEON.bgElevated, border: `1px solid ${NEON.borderStrong}`, borderRadius: '8px', color: NEON.textPrimary, direction: isHebrew ? 'rtl' : 'ltr', textAlign: isHebrew ? 'right' : 'left' }}
+                 contentStyle={{ background: NEON.bgElevated, border: `1px solid ${NEON.borderStrong}`, borderRadius: '8px', color: NEON.textPrimary }}
                  labelStyle={{ color: NEON.textPrimary }}
                />
-               <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '0.75rem', color: NEON.textSecondary, direction: isHebrew ? 'rtl' : 'ltr' }} />
-               {/* the legend and the bars inside each month are mirrored too: in Hebrew the expenses bar is drawn first (left of the
-                   income bars), the legend runs right to left; the legend and tooltip sort their items themselves, unchanged */}
-               {isHebrew && <Bar key="expenses" dataKey="Expenses" name="הוצאות" fill={NEON.red} radius={[3, 3, 0, 0]} />}
+               <Legend wrapperStyle={{ paddingTop: '8px', fontSize: '0.75rem', color: NEON.textSecondary }} />
                {chartIncomeCurrencies.map((cur, i) => (
                  <Bar key={cur} dataKey={`Income_${cur}`} name={`${isHebrew ? 'הכנסות' : 'Income'} ${QUOTE_CURRENCY_SYMBOLS[cur]}`} fill={INCOME_FILLS[i % INCOME_FILLS.length]} radius={[3, 3, 0, 0]} />
                ))}
-               {!isHebrew && <Bar key="expenses" dataKey="Expenses" name="Expenses" fill={NEON.red} radius={[3, 3, 0, 0]} />}
+               <Bar dataKey="Expenses" name={isHebrew ? 'הוצאות' : 'Expenses'} fill={NEON.red} radius={[3, 3, 0, 0]} />
              </BarChart>
            </ResponsiveContainer>
          ) : (
@@ -338,7 +331,7 @@ export default function FinancesTab({
                   {filteredExpensesForReport.map((exp) => (
                     <tr key={exp.id} className="fin-exp-row" style={{ borderBottom: `1px solid ${NEON.divider}`, fontSize: '0.8rem' }}>
                       <td className="fin-exp-desc" style={{ padding: '8px 6px', fontWeight: '400', color: NEON.textPrimary }}>{exp.description}</td>
-                      <td className="fin-exp-cat" style={{ padding: '8px 6px', color: NEON.textSecondary }}>{expenseCategoryLabel(exp.category, isHebrew)}</td>
+                      <td className="fin-exp-cat" style={{ padding: '8px 6px', color: NEON.textSecondary }}>{exp.category}</td>
                       <td className="fin-exp-type" style={{ padding: '8px 6px', color: NEON.textSecondary }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                           {exp.is_recurring && <Repeat size={11} color={NEON.violetLight} />}
