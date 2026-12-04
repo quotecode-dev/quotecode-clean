@@ -58,6 +58,15 @@ export function howToStepsForCapability(capabilityId: string, question: string, 
   return `${bt.task}:\n${bt.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join('\n')}`;
 }
 
+/** Owner console 2026-12-04 (night release B, typed L-14 / L-17): the steps of ONE named how-to entry (a follow-up for a hot quote is
+ *  asked about Statistics, whose id is not one of the 38 how-to capability ids). Empty when the entry is missing. */
+export function howToStepsById(id: string, isHebrew: boolean, howTo: readonly HowToEntry[] | undefined | null, marketIL: boolean = isHebrew): string {
+  const e = Array.isArray(howTo) ? howTo.find((x) => x.id === id) : undefined;
+  if (!e) return '';
+  const t = howToText(e, isHebrew, marketIL);
+  return `${t.task}:\n${t.steps.map((s: string, i: number) => `${i + 1}. ${s}`).join('\n')}`;
+}
+
 export function buildHowToBlock(isHebrew: boolean, howTo: readonly HowToEntry[] | undefined | null, marketIL: boolean = isHebrew): string {
   if (!Array.isArray(howTo) || howTo.length === 0) return '';
   const lines = howTo.map((e) => { const t = howToText(e, isHebrew, marketIL); return `* ${t.task}:\n${t.steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`; });
