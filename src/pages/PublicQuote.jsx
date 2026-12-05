@@ -147,7 +147,9 @@ export default function PublicQuote({ quoteData, presentation = null, previewMod
   const docDetail = detail === 'compact' || detail === 'expanded' ? detail : presentationDetail;
   // Owner console 2026-12-04 (night release A, typed L-24: "הצעה במצב "שולם" בלי חלון חתימה"): a quote the business marked paid is done
   // for the customer - no signing panel (the server refuses a signature on it). Paid without a signature never claims a signature.
-  const paidUnsigned = quote.status === 'paid' && !quote.signature;
+  // Owner console 2026-12-05 (5/12 round finding 1, typed L-24): the same rule for a quote the business set to "approved" without a
+  // signature - the record says approved only, no Signed chip; a signed quote is unchanged.
+  const paidUnsigned = (quote.status === 'paid' || quote.status === 'approved') && !quote.signature;
   const [approved, setApproved] = useState(quote.status === 'approved' || quote.status === 'paid' || Boolean(quote.signature));
   const [signatureWarning, setSignatureWarning] = useState(false);
   const [approveToast, setApproveToast] = useState(null);

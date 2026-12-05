@@ -198,6 +198,28 @@
   .tl-hero-sequence-copy { animation: none; opacity: 0; visibility: hidden; }
   .tl-hero-sequence-phone { animation: none; opacity: 1; transform: none; }
 }
+/* Owner console 2026-12-05 (5/12 round finding 3, typed: "מאשר את שיקוף האנגלית ושהזווית של הלפון תהיה לכיוון מרכז הדף" + the night-task line
+   naming L-02): the English card is the mirror of the Hebrew one - the photo flipped (the tradesperson at the card's outer edge), the copy
+   frame and the phone on the side of the page centre, the phone's entrance mirrored; the English phone picture itself is turned toward the
+   page centre (heroFilm.js). The Hebrew card is unchanged. */
+.tl-landing[dir='ltr'] .tl-hero-scene-photo {
+  right: auto;
+  left: 0;
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 34%, #000 100%);
+  mask-image: linear-gradient(to left, transparent 0, #000 34%, #000 100%);
+}
+.tl-landing[dir='ltr'] .tl-hero-scene-photo img { left: auto; right: 6%; transform: scaleX(-1); }
+.tl-landing[dir='ltr'] .tl-hero-sequence-copy,
+.tl-landing[dir='ltr'] .tl-hero-sequence-phone { left: auto; right: 2.5%; }
+.tl-landing[dir='ltr'] .tl-hero-sequence-phone { transform-origin: 45% 54%; animation-name: tl-hero-phone-phase-ltr; }
+@keyframes tl-hero-phone-phase-ltr {
+  0%, 54% { opacity: 0; transform: translateY(-52px) scale(.18) rotate(9deg); filter: blur(7px) drop-shadow(0 18px 24px rgba(20, 25, 38, 0)); }
+  77% { opacity: 1; transform: translateY(3px) scale(1.025) rotate(-1deg); filter: blur(0) drop-shadow(0 18px 24px rgba(20, 25, 38, .22)); }
+  84%, 100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); filter: blur(0) drop-shadow(0 18px 24px rgba(20, 25, 38, .22)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-landing[dir='ltr'] .tl-hero-sequence-phone { animation: none; }
+}
 
 /* ---------- sections ---------- */
 .tl-section { padding: 74px 16px; }
@@ -532,6 +554,9 @@
   .tl-hero-sequence-copy p { font-size: 12px; line-height: 1.4; }
   .tl-hero-sequence-cta { margin-top: 10px; }
   .tl-hero-sequence-phone { left: 1%; width: 59%; }
+  /* 2026-12-05 (finding 3, L-02): the English mirror of the two lines above */
+  .tl-landing[dir='ltr'] .tl-hero-sequence-copy { right: 3%; }
+  .tl-landing[dir='ltr'] .tl-hero-sequence-phone { right: 1%; }
   .tl-section { padding: 48px 16px; }
   .tl-title h2 { font-size: 28px; }
   .tl-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
