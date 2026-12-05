@@ -133,12 +133,15 @@ export function syncMoneyBox(card) {
   const headW = r.getBoundingClientRect ? r.getBoundingClientRect().width : 0;
   const mb = money.getBoundingClientRect();
   const hb = th.getBoundingClientRect();
-  if (!(headW > 0) || !(mb.width > 0) || mb.left < hb.left - 1 || mb.right > hb.right + 1) return; // the amounts are not under the header
+  // the amounts' right line must fall inside the header cell (a very wide amount may spill past the column's other side - its right line is
+  // still the one the header follows)
+  if (!(headW > 0) || !(mb.width > 0) || mb.right < hb.left || mb.right > hb.right + 1) return;
   const thCs = viewOf(th).getComputedStyle(th);
   const thFs = parseFloat(thCs.fontSize) || 16;
   // never more than the room left in the header cell (an amount wider than its column: the header goes as far as the cell allows)
   const room = th.clientWidth - (parseFloat(thCs.paddingLeft) || 0) - (parseFloat(thCs.paddingRight) || 0) - headW - 1;
-  const shift = Math.min(mb.width - headW, room); // a header wider than the box stays at the cell edge (the amounts never move for it)
+  const want = mb.right - (hb.left + (parseFloat(thCs.paddingLeft) || 0)) - headW; // = the box minus the text when the box starts at the cell edge
+  const shift = Math.min(want, room); // a header wider than the box stays at the cell edge (the amounts never move for it)
   th.style.setProperty('--pq-th-total-text', `${(headW / thFs).toFixed(4)}em`);
   if (shift > 0) th.style.setProperty('--pq-th-total-shift', `${(shift / thFs).toFixed(4)}em`);
 }

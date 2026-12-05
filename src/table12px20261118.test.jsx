@@ -36,7 +36,7 @@ describe('customer page item table: 12px from both edges (Owner 18/11, L-27)', (
     // Owner console 2026-12-05 (5/12 round finding 2 "א", typed L-27 change): the Hebrew "סה״כ" header starts on its amounts' right line -
     // the padding is measured from the amount box (only the header moves; the amounts keep the box above), English unchanged
     expect(moneyBox).toContain("if (viewOf(th).getComputedStyle(th).direction !== 'rtl') return;");
-    expect(moneyBox).toContain("const shift = Math.min(mb.width - headW, room);");
+    expect(moneyBox).toContain("const shift = Math.min(want, room);");
     expect(moneyBox).toContain("th.style.setProperty('--pq-th-total-shift'");
     // the unit-price header keeps its own rule (night 16/11 item 8)
     expect(axis).toContain('export function syncPriceHead(card)');
