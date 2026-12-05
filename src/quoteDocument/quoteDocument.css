@@ -1825,19 +1825,6 @@
   .pq-page.pq-page[dir='rtl'] .pq-card.pq-card table.pq-commercial-table.pq-commercial-table td.pq-td-total { text-align: left !important; padding-left: 12px !important; }
 }
 
-/* Owner console 2026-12-05 (5/12 round finding 2 "א", typed: "... כולל שינוי ב-L-02, L-24 ו-L-27 ..."): the Hebrew "סה״כ" header starts on
-   its amounts' right line, like "מחיר יחידה". useAmountAxis.syncMoneyBox measures the amount box minus the header text
-   (--pq-th-total-shift, em of the header = em of the digits); each medium adds its own cell edge: the 12px above on the screen (and so in
-   the Direct PDF), and in native Print the cell padding the header already shares with its amounts (a spacer that never takes more than
-   the room left in the cell, so the header never breaks onto a second line). Only the header moves - the amounts
-   keep their box, right edge and decimal axis (IRON-NUMERIC-001). English unchanged. */
-@media screen {
-  .pq-page.pq-page[dir='rtl'] .pq-card.pq-card table.pq-commercial-table.pq-commercial-table th.pq-th-total { padding-left: calc(12px + var(--pq-th-total-shift, 0px)) !important; }
-}
-@media print {
-  .pq-page[dir='rtl'] .pq-card .pq-commercial-table th.pq-th-total::after { content: ''; display: inline-block; width: max(0px, min(var(--pq-th-total-shift, 0px), 100% - var(--pq-th-total-text, 0px) - 1px)); }
-}
-
 /* ---------- header band: output modes ----------
    SCREEN = the black band (above). NATIVE PRINT and the DIRECT PDF = the SAME band geometry, WHITE with dark text (Owner 2026-10-18 "זה חייב להראות בדיוק כמו המסך רק מבלי להדפיס את ההדר בשחור")
    - no ink-heavy fill; the metadata cells become light boxes; only a real expired state keeps its warning colour. */

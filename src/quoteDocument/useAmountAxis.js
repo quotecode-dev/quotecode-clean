@@ -116,34 +116,7 @@ export function syncMoneyBox(card) {
   // header sits 12px from the table's outer edge in both languages (quoteDocument.css) - it no longer takes the Hebrew box-width padding
   // of 10/11. The amounts keep their one box / right edge / decimal axis (IRON-NUMERIC-001); an older inline padding is cleared.
   const th = card.querySelector('.pq-commercial-table thead th.pq-th-total');
-  if (!th) return;
-  th.style.removeProperty('padding-left');
-  th.style.removeProperty('--pq-th-total-shift');
-  th.style.removeProperty('--pq-th-total-text');
-  // Owner console 2026-12-05 (5/12 round finding 2 "א", typed: "... כולל שינוי ב-L-02, L-24 ו-L-27 ..."): in Hebrew the "סה״כ" header
-  // starts on its amounts' right line, as "מחיר יחידה" does (syncPriceHead). Only the header moves - the amounts keep their one box, right
-  // edge and decimal axis (IRON-NUMERIC-001). English is unchanged. Only "the amount box minus the header text" is measured here (in em of
-  // the header, which has the size of the digits on screen and on paper); quoteDocument.css adds each medium's own cell edge (12px on
-  // screen and in the Direct PDF, the paper cell padding in native Print, where no script runs).
-  if (viewOf(th).getComputedStyle(th).direction !== 'rtl') return;
-  const money = els[0];
-  const d = docOf(th);
-  if (!money || !d || typeof d.createRange !== 'function') return;
-  const r = d.createRange(); r.selectNodeContents(th);
-  const headW = r.getBoundingClientRect ? r.getBoundingClientRect().width : 0;
-  const mb = money.getBoundingClientRect();
-  const hb = th.getBoundingClientRect();
-  // the amounts' right line must fall inside the header cell (a very wide amount may spill past the column's other side - its right line is
-  // still the one the header follows)
-  if (!(headW > 0) || !(mb.width > 0) || mb.right < hb.left || mb.right > hb.right + 1) return;
-  const thCs = viewOf(th).getComputedStyle(th);
-  const thFs = parseFloat(thCs.fontSize) || 16;
-  // never more than the room left in the header cell (an amount wider than its column: the header goes as far as the cell allows)
-  const room = th.clientWidth - (parseFloat(thCs.paddingLeft) || 0) - (parseFloat(thCs.paddingRight) || 0) - headW - 1;
-  const want = mb.right - (hb.left + (parseFloat(thCs.paddingLeft) || 0)) - headW; // = the box minus the text when the box starts at the cell edge
-  const shift = Math.min(want, room); // a header wider than the box stays at the cell edge (the amounts never move for it)
-  th.style.setProperty('--pq-th-total-text', `${(headW / thFs).toFixed(4)}em`);
-  if (shift > 0) th.style.setProperty('--pq-th-total-shift', `${(shift / thFs).toFixed(4)}em`);
+  if (th) th.style.removeProperty('padding-left');
 }
 
 // Owner console 2026-11-10 (the 13 items, L-27): the unit label sits after the number (right in English, left in Hebrew), so the
