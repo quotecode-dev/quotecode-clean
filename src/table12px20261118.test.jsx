@@ -33,12 +33,16 @@ describe('customer page item table: 12px from both edges (Owner 18/11, L-27)', (
     expect(axis).toContain("box.style.setProperty('--pq-amount-pad-r', cs.paddingRight);");
     const moneyBox = axis.slice(axis.indexOf('export function syncMoneyBox(card)'), axis.indexOf('export function syncQtyCentre(card)'));
     expect(moneyBox.length).toBeGreaterThan(0);
-    expect(moneyBox).not.toContain("th.style.setProperty('padding-left'");
+    // Owner console 2026-12-05 (5/12 round finding 2 "א", typed L-27 change): the Hebrew "סה״כ" header starts on its amounts' right line -
+    // the padding is measured from the amount box (only the header moves; the amounts keep the box above), English unchanged
+    expect(moneyBox).toContain("if (viewOf(th).getComputedStyle(th).direction !== 'rtl') return;");
+    expect(moneyBox).toContain("const shift = Math.min(want, room);");
+    expect(moneyBox).toContain("th.style.setProperty('--pq-th-total-shift'");
     // the unit-price header keeps its own rule (night 16/11 item 8)
     expect(axis).toContain('export function syncPriceHead(card)');
   });
 
-  it('the "סה״כ" header keeps no inline box-width padding (an older one is cleared)', () => {
+  it('the "סה״כ" header: an older inline padding is cleared before it is measured again (nothing to measure in jsdom)', () => {
     document.body.innerHTML = '<div class="pq-page" dir="rtl"><div class="pq-card"><table class="pq-commercial-table"><thead><tr><th class="pq-th-total" style="padding-left: 3em">סה״כ</th></tr></thead><tbody><tr><td class="pq-td-total"><span class="pf-money">₪250.00</span></td></tr></tbody></table></div></div>';
     const card = document.querySelector('.pq-card');
     syncMoneyBox(card);
