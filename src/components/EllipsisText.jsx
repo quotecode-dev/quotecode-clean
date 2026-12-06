@@ -20,9 +20,30 @@ function breakable(value) {
   return String(value ?? '').split(/(?<=[.@_/-])/).map((p, i) => <span key={i}>{p}<wbr /></span>);
 }
 
+function boxNumbers(text, key) {
+  const parts = text.split(NUM_RUN);
+  return parts.length === 1 ? parts[0] : parts.map((p, i) => (i % 2 === 1 ? <span key={`${key}-${i}`} className="pf-ell-num">{p}</span> : p));
+}
+
+// Owner console 2026-12-06, typed: "מאשר תיקון השם ההפוך ומשפט הייצוא בתנאי השימוש, כולל שינוי ב-L-14, L-17 ו-L-19, שחרור עד הלייב ומראה בטסט".
+// A number box is a neutral object for the browser's direction rules, so in a Hebrew line a box beside English letters jumped to the other
+// side: the client "File mxbp0dt7 768" read "768 7File mxbp0dt" in the editor title. A stretch of English letters with its numbers (no Hebrew
+// inside) is now one left-to-right piece (.pf-ell-ltr, its own direction island) - it reads exactly as typed and its numbers still never show
+// in part. A text without both an English letter and a digit renders exactly as before.
+const LTR_STRETCH = /[A-Za-z0-9](?:[^\u0590-\u05FF\uFB1D-\uFB4F]*[A-Za-z0-9])?/g;
 function ellipsisNumbers(value) {
-  const parts = String(value ?? '').split(NUM_RUN);
-  return parts.length === 1 ? parts[0] : parts.map((p, i) => (i % 2 === 1 ? <span key={i} className="pf-ell-num">{p}</span> : p));
+  const full = String(value ?? '');
+  if (!(/[A-Za-z]/.test(full) && /\d/.test(full))) return boxNumbers(full, 'n');
+  const out = []; let at = 0;
+  for (const m of full.matchAll(LTR_STRETCH)) {
+    const s = m[0];
+    if (!(/[A-Za-z]/.test(s) && /\d/.test(s))) continue;
+    if (m.index > at) out.push(...[].concat(boxNumbers(full.slice(at, m.index), `b${at}`)));
+    out.push(<span key={`l${m.index}`} className="pf-ell-ltr" dir="ltr">{boxNumbers(s, `l${m.index}`)}</span>);
+    at = m.index + s.length;
+  }
+  if (at < full.length) out.push(...[].concat(boxNumbers(full.slice(at), `b${at}`)));
+  return out;
 }
 
 export default function EllipsisText({ text, children, as: Box = 'span', className = '', plain = false, dir, style, bubble: bubbleContent, tapLine = false, onBubble, ...rest }) {
