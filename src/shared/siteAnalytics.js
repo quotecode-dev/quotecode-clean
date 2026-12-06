@@ -182,11 +182,15 @@ export function syncMeasurement({ isHebrew, consent, region = false, win = windo
   const allowed = measurementAllowed({ pathname: loc.pathname, search: loc.search, hash: loc.hash, hostname: loc.hostname, isHebrew, consent, region, authContext });
   win[`ga-disable-${GA_MEASUREMENT_ID}`] = !allowed;
   if (!allowed) {
-    win.__tekangoLastMeasured = '';
     // Codex SEC-FE-02 (Owner 2026-10-30): a third-party tag loaded on a public page keeps its access to the URL and the page after an
     // in-app navigation - turning it off is not enough. Entering a private page (a quote, sign-in / reset, the app) with the tag in
     // memory loads that page once more from the server, without the tag (the fresh load never loads it there, so no loop).
     const privatePage = !isMeasuredPath(loc.pathname) || carriesAuthState(loc.search, loc.hash);
+    // Owner console 2026-12-06, typed: "מאשר תיקון שמירת מקור הביקור עד אישור המדידה, כולל שינוי ב-L-12, שחרור עד הלייב ומראה בטסט".
+    // Only a private page empties the referrer. A public page that waits for the visitor's choice (or for the country) used to empty it
+    // too, so the first page view after "אישור מדידה" / Accept went to Google with no referrer and every visit counted as Direct
+    // (Analytics 8/11-5/12: 100% Direct). Now the visit keeps its source (the sanitized browser referrer) until the first page view.
+    if (privatePage) win.__tekangoLastMeasured = '';
     if (win.__tekangoGtagLoaded && privatePage && typeof loc.reload === 'function') {
       try { loc.reload(); } catch { /* the tag stays disabled */ }
     }
