@@ -1,5 +1,5 @@
 // TENANT NEGATIVES + OWNER VIEW + ATTACHMENT LIFECYCLE + CATALOG MONEY - LOCAL (rewritten 2026-12-06 for today's screens; the September
-// gate, which ran against the hosted TEST backend, is in e2e-archive/2026-09). The name is kept so every reference still finds it.
+// gate, which ran against the hosted TEST backend, is in e2e/archive-2026-09). The name is kept so every reference still finds it.
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\tenant-attachment-live.gate.mjs <out-dir>
 // Two new local accounts: HE (Local / ILS) and EN (International / USD). Each part runs for both, in both directions:

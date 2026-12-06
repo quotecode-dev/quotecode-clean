@@ -3,10 +3,11 @@
 Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 
 These files ran against the hosted TEST backend with the fixed synthetic personas and clicked the add-item wizard of September 2026
-(gone from the editor since 08/11). They are kept here unchanged, outside `e2e/` (so the Playwright `testDir` does not pick them up);
-the Playwright spec is kept as `smart-quote-rtl-geometry.playwright-spec.js` so vitest (`*.spec.js`) does not collect it either.
+(gone from the editor since 08/11). They are kept here unchanged, inside `e2e/` (the release tooling treats `e2e/` as non-release QA;
+vitest excludes `e2e/**`). No file here matches a Playwright test name (`*.spec.*` / `*.test.*`): the Playwright spec is kept as
+`smart-quote-rtl-geometry.playwright-spec.js`, so `testDir: './e2e'` does not collect it.
 
-Their rewritten versions live in `e2e/` and run on this machine only, against the local Supabase stack in Docker (`e2e/lib/local.mjs`).
+Their rewritten versions live in `e2e/` itself and run on this machine only, against the local Supabase stack in Docker (`e2e/lib/local.mjs`).
 Each creates its own new local accounts - no remote data, no stored password. Six keep their names (the law files point at
 `e2e/smart-quote-flows.gate.mjs` and `e2e/ai-help-coverage.gate.mjs`); the Playwright spec `smart-quote-rtl-geometry.spec.js` became
 `e2e/smart-quote-rtl-geometry.gate.mjs`.

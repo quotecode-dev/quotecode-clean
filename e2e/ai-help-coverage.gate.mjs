@@ -1,5 +1,5 @@
 // AI HELP V4 - FULL-INTERFACE BROWSER COVERAGE - LOCAL (rewritten 2026-12-06 for today's screens; the September gate is in
-// e2e-archive/2026-09). Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר
+// e2e/archive-2026-09). Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר
 // וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\ai-help-coverage.gate.mjs <out-dir>
 // For every signed-in screen x HE / EN (new local accounts) x desktop 1366 / phone 390: reach the screen through the product, open the ONE

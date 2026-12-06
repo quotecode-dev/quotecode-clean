@@ -1,4 +1,4 @@
-// DURABLE DRAFT RESTORE SMOKE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e-archive/2026-09).
+// DURABLE DRAFT RESTORE SMOKE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e/archive-2026-09).
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\draft-restore-smoke.gate.mjs <out-dir>
 // The same three steps as the September smoke, on today's screens. Since 11/11 (Owner, finding 9 option ב) a recovered draft no longer

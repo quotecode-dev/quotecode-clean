@@ -1,4 +1,4 @@
-// FIVE PRE-OWNER NOT_TESTED CELLS - LOCAL (rewritten 2026-12-06 for today's screens; the September gate is in e2e-archive/2026-09).
+// FIVE PRE-OWNER NOT_TESTED CELLS - LOCAL (rewritten 2026-12-06 for today's screens; the September gate is in e2e/archive-2026-09).
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\not-tested-closure.gate.mjs <out-dir>
 // Accounts: four new local accounts - Local / ILS (Hebrew), International / USD (a US business), EUR, GBP (English). The same five cells as September:

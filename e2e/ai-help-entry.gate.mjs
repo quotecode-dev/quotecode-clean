@@ -1,4 +1,4 @@
-// AI HELP ENTRY UX GATE - LOCAL (rewritten 2026-12-06 for today's screens; the September gate is in e2e-archive/2026-09).
+// AI HELP ENTRY UX GATE - LOCAL (rewritten 2026-12-06 for today's screens; the September gate is in e2e/archive-2026-09).
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\ai-help-entry.gate.mjs <out-dir>
 // §51.15 "AI HELP ENTRY MUST BE SELF-EXPLANATORY": every in-workflow way into the ONE assistant shows the assistant icon and a visible

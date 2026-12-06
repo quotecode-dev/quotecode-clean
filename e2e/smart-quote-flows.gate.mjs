@@ -1,4 +1,4 @@
-// SMART QUOTE FLOW GATE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e-archive/2026-09).
+// SMART QUOTE FLOW GATE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e/archive-2026-09).
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\smart-quote-flows.gate.mjs <out-dir>
 // Per market (HE / Local / RTL, EN / International / LTR - each a new local account) and width (390 phone, 1280 desktop):

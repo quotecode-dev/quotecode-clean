@@ -1,5 +1,5 @@
 // SMART QUOTE RTL GEOMETRY - LOCAL (rewritten 2026-12-06 for today's rows editor; the September Playwright spec, which walked the add-item
-// wizard, is e2e-archive/2026-09/smart-quote-rtl-geometry.spec.js).
+// wizard, is e2e/archive-2026-09/smart-quote-rtl-geometry.playwright-spec.js).
 // Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
 //   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\smart-quote-rtl-geometry.gate.mjs <out-dir>
 // The same guard as September: a row that reverses its order a second time (row-reverse under an inherited dir) puts Hebrew in English
