@@ -1,278 +1,175 @@
-// SMART QUOTE CHILD-SIMPLE FLOW GATE (real Chromium against the canonical TEST backend, synthetic personas only - IRON-DATA-001).
-//   IRON_SYNTHETIC_ALLOWLIST=<synthetic-personas.json> node e2e/smart-quote-flows.gate.mjs <baseUrl> [outJson]
-// Per market (HE/Local/RTL persona A, EN/International/LTR persona EN) and viewport (390 mobile, 1280 desktop):
-//   1 unfinished draft (client only) -> saved only as "unfinished draft", listed as such, share blocked
-//   2 first simple quote: client -> fixed-price item -> save -> Draft in the list, whole-shekel .00 (HE) / cents (EN)
-//   3 (1280) full quote: catalog item (when a catalog exists) + measured (area) item + room/unit grouping + project name -> save
-//     -> DB read-back (project_name, status draft, items, measurement, section) -> reopen/edit -> project change -> resave -> read-back
-//     -> public preview (anonymous): project shown, signing offered (finished, not expired)
-// Every quote/client this gate creates is removed at the end through the persona's own authorized session (RLS-scoped).
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+// SMART QUOTE FLOW GATE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e/archive-2026-09).
+// Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
+//   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\smart-quote-flows.gate.mjs <out-dir>
+// Per market (HE / Local / RTL, EN / International / LTR - each a new local account) and width (390 phone, 1280 desktop):
+//   1 unfinished draft (client only): the save action says so, it is listed as "unfinished draft", saved with no items; sending it is
+//     stopped with an explanation before any share opens (desktop)
+//   2 first simple quote: client -> one lump-sum row (191.16) -> save -> "Draft · ready to send"; HE money .00, EN keeps cents
+//   3 (1280) full quote: a general row + a room ("+ Section": room) with a row priced by sizes (1.2 x 1.5 - metres in Israel, feet abroad) + the project name -> save ->
+//     DB read-back (project, draft, items, the measurement, the section) -> Edit -> the project name shown -> changed -> update -> read-back
+//     -> shared on WhatsApp -> the customer's page (a phone browser, signed out): project shown, signing offered, the market's money
+import { chromium, T, STAMP, CUSTOMER_UA, sql, lit, newContext, signUp, signIn, openNewQuote, fillClient, addRow, saveQuote, toQuoteList, openDetailsPage,
+  listRow, openRowDetails, answerAppDialogs, stubWindowOpen, shareWhatsApp, makeResults } from './lib/local.mjs';
 
-const base = process.argv[2] || 'http://localhost:5198';
-const out = process.argv[3];
-const require = createRequire(process.env.PW_ROOT || 'C:/tkrtool/package.json');
-const { chromium } = require('playwright');
-const here = path.dirname(fileURLToPath(import.meta.url));
-const { PERSONA_A, PERSONA_EN, SUPABASE_URL, SUPABASE_ANON_KEY } = await import(pathToFileURL(path.join(here, 'testPersonas.js')).href);
-const { createClient } = await import('@supabase/supabase-js');
+const quoteOf = (uid, client) => {
+  const row = sql(`select q.id, q.status, q.project_name, (select count(*) from public.quote_items i where i.quote_id = q.id),
+      (select count(*) from public.quote_item_measurements m where m.quote_id = q.id), (select count(*) from public.quote_sections s where s.quote_id = q.id),
+      (select count(*) from public.quote_items i join public.quote_sections s on s.id = i.section_id where i.quote_id = q.id)
+    from public.quotes q join public.clients c on c.id = q.client_id where q.user_id = ${lit(uid)} and c.company_name = ${lit(client)} order by q.created_at desc limit 1;`);
+  if (!row) return null;
+  const [id, status, project, items, measurements, sections, inSection] = row.split('|');
+  return { id, status, project, items: +items, measurements: +measurements, sections: +sections, inSection: +inSection };
+};
 
-const STAMP = Date.now().toString(36).toUpperCase();
-const results = [];
-const created = { he: new Set(), en: new Set() };
-// an interrupted cell must never read as PASS: every cell starts with an open 'completed' marker that only the cell's own end closes
-let current = null;
-const cell = (id) => { const c = { id, checks: [], completed: false }; results.push(c); current = c; return c; };
-const done = (c) => { c.completed = true; };
-const check = (c, name, ok, detail) => { c.checks.push({ name, ok: !!ok, detail }); if (!ok) console.log(`  FAIL ${c.id} :: ${name} ${detail ?? ''}`); };
+export async function run({ base, out }) {
+  const R = makeResults('SMART QUOTE FLOW GATE (local)');
+  const browser = await chromium.launch();
+  try {
+    for (const lang of ['he', 'en']) {
+      const he = lang === 'he';
+      const market = he ? 'HE/Local/RTL' : 'EN/International/LTR';
+      let account = null;
+      for (const width of [390, 1280]) {
+        const mobile = width < 700;
+        const ctx = await newContext(browser, { width, height: mobile ? 860 : 1000, mobile });
+        await stubWindowOpen(ctx);
+        const page = await ctx.newPage();
+        const errors = []; page.on('pageerror', (e) => errors.push(String(e.message || e).slice(0, 160)));
+        const tag = `${market}/${width}`;
+        try {
+          if (!account) account = await signUp(page, { base, lang, tag: 'sqflow' });
+          else await signIn(page, { base, lang, ...account });
 
-async function login(page, persona, lang) {
-  await page.goto(`${base}/dashboard?lang=${lang}`, { timeout: 90000, waitUntil: 'domcontentloaded' });
-  const email = page.getByPlaceholder('user@example.com');
-  await email.waitFor({ state: 'visible', timeout: 45000 });
-  await email.fill(persona.email);
-  await page.locator('input[name="user_password_field"]').fill(persona.password);
-  await page.getByRole('button', { name: /Sign In|התחבר/ }).click();
-  await page.getByRole('button', { name: /^(Quotes|הצעות מחיר)$/ }).first().waitFor({ state: 'visible', timeout: 30000 });
-}
-async function openNew(page, mobile) {
-  if (mobile) await page.locator('.mobile-bottom-nav').getByRole('button', { name: /^(New|חדש)$/ }).click();
-  else await page.getByRole('button', { name: /^(New Quote|הצעת מחיר חדשה)$/ }).first().click();
-  await page.getByTestId('sq-step-1').waitFor({ timeout: 15000 });
-}
-async function fillClient(page, name) {
-  await page.locator('input[list="existing-clients-list"]').fill(name);
-  await page.locator('select').filter({ has: page.locator('option[value="business"]') }).first().selectOption('business');
-  const taxLabel = page.getByText(/^(ח\.פ \/ עוסק \/ ת\.ז|Tax ID.*)$/).first();
-  const tax = taxLabel.locator('xpath=following::input[1]');
-  await tax.fill('515151515');
-}
-async function wizardAdd(page, { description, method, amount, widthCm, heightCm, perM2, fromCatalog }) {
-  const w = page.locator('[role="dialog"]').last();
-  await w.waitFor({ state: 'visible', timeout: 10000 });
-  await page.waitForTimeout(300);
-  if (fromCatalog) {
-    await w.getByRole('button').filter({ hasText: fromCatalog }).first().click();
-  } else {
-    const manual = w.getByText(/Not in the catalog\? Add a product|לא מצאתם בקטלוג\? הוסיפו מוצר/);
-    if (await manual.count()) await manual.first().click();
-    await page.locator('#wiz-description').waitFor({ state: 'visible', timeout: 10000 });
-    await page.waitForTimeout(250);
-    await page.locator('#wiz-description').fill(description);
-  }
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click();
-  await page.waitForTimeout(250); // the wizard focuses each new step's first field 50 ms after it renders - let it settle (a person cannot type that fast)
-  // the wizard lists the business-recommended methods first; the others sit behind "More options"
-  const methodText = method === 'area' ? /^(Price by area|מחיר לפי שטח)$/ : /^(One total price|מחיר כולל)$/;
-  if (!(await w.getByText(methodText).first().isVisible().catch(() => false))) await w.getByText(/^(More options|אפשרויות נוספות)$/).first().click();
-  await w.getByText(methodText).first().click();
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click();
-  await page.waitForTimeout(250); // the wizard focuses each new step's first field 50 ms after it renders - let it settle (a person cannot type that fast)
-  if (method === 'area') {
-    await page.locator('#wiz-width').fill(String(widthCm));
-    await page.locator('#wiz-height').fill(String(heightCm));
-    await page.locator('#wiz-unit-price-m').fill(String(perM2));
-  } else if (!fromCatalog || await page.locator('#wiz-fixed-amount').count()) {
-    const amt = page.locator('#wiz-fixed-amount');
-    if (!fromCatalog || !(await amt.inputValue())) await amt.fill(String(amount));
-  }
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click();
-  await page.waitForTimeout(250); // the wizard focuses each new step's first field 50 ms after it renders - let it settle (a person cannot type that fast)
-  await w.getByRole('button', { name: /^(Add to quote|הוספה להצעה)$/ }).click();
-  await page.locator('[role="dialog"]').filter({ hasText: /Add to quote|הוספה להצעה/ }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
-}
-async function save(page) {
-  await page.getByTestId('sq-save').click();
-  await page.getByTestId('sq-step-1').waitFor({ state: 'detached', timeout: 30000 });
-}
-async function search(page, text) {
-  const box = page.getByPlaceholder(/Search client or quote #|חיפוש שם לקוח או מס׳ הצעה/).first();
-  if (await box.isVisible().catch(() => false)) { await box.fill(text); return; }
-  // mobile: the search lives in the filters sheet; the list is short enough to scan
-}
-async function rowText(page, name) {
-  await page.waitForTimeout(1200);
-  const row = page.locator('tr, .quote-card').filter({ hasText: name }).first();
-  await row.waitFor({ timeout: 20000 });
-  return { row, text: (await row.innerText()).replace(/\s+/g, ' ') };
-}
+          // 1. unfinished draft
+          {
+            const c = R.cell(`${tag}/unfinished-draft`);
+            const name = `SQ U ${STAMP} ${lang}${width}`;
+            await openNewQuote(page, he);
+            await fillClient(page, { name, type: 'business' });
+            const saveText = (await page.locator('[data-testid="sq-save"]').first().innerText()).trim();
+            R.check(c, 'the save action says "unfinished draft"', /טיוטה לא גמורה|unfinished draft/i.test(saveText), saveText);
+            await page.locator('[data-testid="sq-save"]').first().click();
+            await page.locator('[data-testid="quote-saved-screen"]').waitFor({ timeout: 30000 });
+            await toQuoteList(page);
+            const lr = await listRow(page, name);
+            R.check(c, 'listed as an unfinished draft (status key "unfinished", shown "Draft")', lr.key === 'unfinished' && lr.label === T(he, 'טיוטה', 'Draft'), { key: lr.key, label: lr.label });
+            const q = quoteOf(account.uid, name);
+            R.check(c, 'DB: a draft with no items', q && q.status === 'draft' && q.items === 0, q);
+            if (!mobile) {
+              const dialogs = [];
+              await openRowDetails(page, he, name);
+              const sendBtn = page.locator('[data-testid="quote-send-open"]:visible').first();
+              if (await sendBtn.count()) {
+                await sendBtn.click();
+                const wa = page.locator('[data-testid="quote-whatsapp"]:visible').first();
+                if (await wa.count()) await wa.click();
+              }
+              await answerAppDialogs(page, dialogs, { ms: 3000 });
+              const opened = await page.evaluate(() => window.__opened || []);
+              const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+              R.check(c, 'sending is stopped with an explanation before anything opens', opened.length === 0 && (/לא גמורה|not finished/i.test(dialogs.join(' ')) || /לא גמורה|not finished/i.test(body)), { dialogs, opened });
+              R.check(c, 'DB: still a draft', quoteOf(account.uid, name)?.status === 'draft');
+            }
+            R.done(c);
+          }
 
-async function db(persona) {
-  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
-  const { error } = await sb.auth.signInWithPassword({ email: persona.email, password: persona.password });
-  if (error) throw error;
-  return sb;
-}
-async function readQuoteByClient(sb, clientName) {
-  const { data: cl } = await sb.from('clients').select('id').eq('company_name', clientName);
-  if (!cl?.length) return null;
-  const { data: q } = await sb.from('quotes').select('id, status, total, project_name, currency, client_id').in('client_id', cl.map((c) => c.id)).order('created_at', { ascending: false }).limit(1);
-  if (!q?.length) return null;
-  const quote = q[0];
-  const [{ data: items }, { data: sections }, { data: meas }] = await Promise.all([
-    sb.from('quote_items').select('id, description, section_id').eq('quote_id', quote.id),
-    sb.from('quote_sections').select('id, name').eq('quote_id', quote.id),
-    sb.from('quote_item_measurements').select('id').eq('quote_id', quote.id),
-  ]);
-  return { quote, items: items || [], sections: sections || [], measurements: meas || [] };
-}
+          // 2. first simple quote
+          {
+            const c = R.cell(`${tag}/first-simple-quote`);
+            const name = `SQ S ${STAMP} ${lang}${width}`;
+            await page.goto(`${base}/dashboard?lang=${lang}`, { waitUntil: 'domcontentloaded' }); await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+            await openNewQuote(page, he);
+            await fillClient(page, { name, type: 'business' });
+            await addRow(page, { name: T(he, 'התקנה', 'Installation'), method: 'fixed', price: '191.16' });
+            const editorMoney = ((await page.locator('[data-testid="qt-editor"]').innerText()).match(he ? /₪[\d,]+(?:\.\d+)?/g : /\$[\d,]+(?:\.\d+)?/g) || []);
+            R.check(c, he ? 'editor money: whole shekels .00' : 'editor money: cents kept ($191.16)', he ? editorMoney.length > 0 && editorMoney.every((m) => /\.00$/.test(m)) : editorMoney.includes('$191.16'), editorMoney);
+            const saveText = (await page.locator('[data-testid="sq-save"]').first().innerText()).trim();
+            R.check(c, 'finished quote: a normal save label', !/לא גמורה|unfinished/i.test(saveText), saveText);
+            await saveQuote(page, he);
+            await toQuoteList(page);
+            const lr = await listRow(page, name);
+            const rowText = lr.text;
+            R.check(c, 'listed as "Draft · ready to send"', lr.key === 'needs_sending' && lr.label === T(he, 'טיוטה · מוכנה לשליחה', 'Draft · ready to send'), { key: lr.key, label: lr.label });
+            R.check(c, he ? 'list amount .00' : 'list amount keeps cents', he ? /₪[\d,]+\.00/.test(rowText) : /\$[\d,]+\.\d\d/.test(rowText), rowText.slice(0, 160));
+            const q = quoteOf(account.uid, name);
+            R.check(c, 'DB: a draft with one item', q && q.status === 'draft' && q.items === 1, q);
+            R.done(c);
+          }
 
-const MARKETS = [['he', 'HE/Local/RTL', PERSONA_A], ['en', 'EN/International/LTR', PERSONA_EN]];
-for (const [lang, market, persona] of MARKETS) {
-  const isHe = lang === 'he';
-  let sb;
-  try { sb = await db(persona); } catch (e) { const c = cell(`${market}/db-login`); check(c, 'persona API session', false, String(e.message)); continue; }
-  for (const width of [390, 1280]) {
-    const mobile = width < 700;
-    const browser = await chromium.launch();
-    const ctx = await browser.newContext({ viewport: { width, height: mobile ? 860 : 1000 }, isMobile: mobile, hasTouch: mobile });
-    const page = await ctx.newPage();
-    const tag = `${market}/${width}`;
-    try {
-      await login(page, persona, lang);
-
-      // 1. unfinished draft
-      {
-        const c = cell(`${tag}/unfinished-draft`);
-        const name = `SQ Synthetic U ${STAMP} ${lang}${width}`;
-        created[lang].add(name);
-        await openNew(page, mobile);
-        check(c, 'no compulsory structure question', (await page.getByText(/How would you like to structure|איך תרצו לבנות/).count()) === 0);
-        check(c, 'Add action immediately available', await page.getByRole('button', { name: /^(\+ )?(Add product or work|הוספת מוצר או עבודה)$/ }).first().isVisible());
-        await fillClient(page, name);
-        check(c, 'new-client creation disclosed before save', /new client record|ייווצר כרטיס לקוח חדש/.test(await page.getByTestId('sq-client-disclosure').innerText()));
-        check(c, 'new quote is Draft only (no status choice)', (await page.getByTestId('sq-status-draft').count()) === 1 && (await page.locator('option[value="Paid"]').count()) === 0);
-        check(c, 'unfinished label on the save action', /unfinished draft|טיוטה לא גמורה/.test(await page.getByTestId('sq-save').innerText()));
-        await save(page);
-        await search(page, name);
-        const { row, text } = await rowText(page, name);
-        check(c, 'listed as an unfinished draft', /Unfinished draft|טיוטה לא גמורה/.test(text), text.slice(0, 120));
-        const r = await readQuoteByClient(sb, name);
-        check(c, 'DB: saved as draft with no items', r && r.quote.status === 'draft' && r.items.length === 0, JSON.stringify(r?.quote));
-        if (!mobile) {
-          await row.getByRole('button', { name: /Show more details|הצג פרטים נוספים/ }).first().click(); // expands the row actions
-          // Email is not plan-locked (WhatsApp is Pro-only for this persona), so it exercises the send guard on every plan
-          const send = page.getByRole('button', { name: /^(Email|שלח במייל)$/ }).first();
-          let popup = false;
-          page.once('popup', () => { popup = true; });
-          await send.click();
-          await page.waitForTimeout(800);
-          const alertText = await page.locator('body').innerText();
-          check(c, 'sending an unfinished draft is blocked before the send confirmation, with an explanation', !popup && /not finished yet|עדיין לא גמורה/.test(alertText));
-          const ok = page.getByRole('button', { name: /^(OK|אישור|סגור|Close|הבנתי, סגור)$/ }).first();
-          if (await ok.count()) await ok.click();
+          // 3. full quote: general row + a room with a row priced by sizes + project name; edit; customer page
+          if (!mobile) {
+            const c = R.cell(`${tag}/full-quote-room-sizes-project`);
+            const name = `SQ F ${STAMP} ${lang}`;
+            const project = `${T(he, 'מגדל לדוגמה', 'Sample Tower')} ${STAMP}`;
+            await page.goto(`${base}/dashboard?lang=${lang}`, { waitUntil: 'domcontentloaded' }); await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+            await openNewQuote(page, he);
+            await fillClient(page, { name, type: 'private' });
+            await addRow(page, { name: T(he, 'פריט כללי', 'General item'), method: 'fixed', price: 250 });
+            await page.locator('[data-testid="qt-add-first"]').click();
+            await page.locator('[data-testid="qt-kind-room"]').click();
+            await page.locator('[data-testid="qt-wizard-create"]').click();
+            await page.waitForTimeout(600);
+            const nameBox = page.locator('#qt-f-name'); await nameBox.fill(T(he, 'חלון', 'Window')); await nameBox.press('Tab');
+            await page.locator('#qt-f-unit').selectOption('area');
+            await page.locator('[data-testid="qt-more"]').click();
+            await page.getByRole('button', { name: T(he, 'לפי מידות', 'By sizes') }).click();
+            await page.getByLabel(T(he, 'אורך במטרים 1', 'Length in feet 1')).fill('1.2');
+            await page.getByLabel(T(he, 'רוחב במטרים 1', 'Width in feet 1')).fill('1.5');
+            await page.locator('#qt-f-price').fill('100');
+            R.check(c, 'the sizes give the quantity (1.2 x 1.5 = 1.8)', (await page.locator('#qt-f-qty').inputValue()) === '1.8', await page.locator('#qt-f-qty').inputValue());
+            await page.locator('[data-testid="qt-add"]:visible, [data-testid="qt-add2"]:visible').first().click();
+            await page.waitForTimeout(500);
+            await openDetailsPage(page, 'project');
+            await page.fill('#sq-project', project);
+            await page.locator('[data-testid="sq-details-save"]').click();
+            await page.waitForTimeout(500);
+            await saveQuote(page, he);
+            let q = quoteOf(account.uid, name);
+            R.check(c, 'DB: project name saved', q?.project === project, q?.project);
+            R.check(c, 'DB: draft', q?.status === 'draft');
+            R.check(c, 'DB: 2 items, the measurement, one section holding the sized row', q && q.items === 2 && q.measurements >= 1 && q.sections === 1 && q.inSection === 1, q);
+            await toQuoteList(page);
+            await openRowDetails(page, he, name);
+            await page.getByRole('button', { name: T(he, /^עריכה$/, /^Edit$/) }).first().click();
+            await page.locator('[data-testid="qt-editor"]').waitFor({ timeout: 30000 });
+            R.check(c, 'edit: the room and its row are back', (await page.locator('[data-testid="qt-editor"]').innerText()).includes(T(he, 'חלון', 'Window')));
+            await openDetailsPage(page, 'project');
+            const shown = await page.inputValue('#sq-project');
+            R.check(c, 'edit: the project name is shown', shown === project, shown);
+            await page.fill('#sq-project', `${project} B`);
+            await page.locator('[data-testid="sq-details-save"]').click();
+            await page.waitForTimeout(500);
+            await saveQuote(page, he);
+            q = quoteOf(account.uid, name);
+            R.check(c, 'update: project name read back', q?.project === `${project} B`, q?.project);
+            await toQuoteList(page);
+            const link = await shareWhatsApp(page, he, base, name);
+            R.check(c, 'shared on WhatsApp: a customer link', !!link, link);
+            if (link) {
+              const cust = await newContext(browser, { width: 390, height: 844, mobile: true, userAgent: CUSTOMER_UA });
+              const cp = await cust.newPage();
+              await cp.goto(link, { waitUntil: 'domcontentloaded' });
+              await cp.waitForFunction((p) => document.body.innerText.includes(p), `${project} B`, { timeout: 60000 }).catch(() => {});
+              await cp.waitForTimeout(1500);
+              const text = (await cp.locator('body').innerText()).replace(/\s+/g, ' ');
+              await cp.screenshot({ path: `${out}/sqflow-customer-${lang}.png`, fullPage: true }).catch(() => {});
+              R.check(c, 'customer page: the project name', text.includes(`${project} B`), text.slice(0, 200));
+              R.check(c, 'customer page: signing offered', await cp.getByRole('button', { name: he ? /אישור וחתימה על הצעת המחיר/ : /Approve & Sign/ }).count() > 0);
+              R.check(c, 'customer page: no unfinished banner', !/טיוטה לא גמורה|Unfinished draft/.test(text));
+              R.check(c, he ? 'customer page: ₪ with .00, no $' : 'customer page: $ with cents, no ₪', he ? /₪\s?[\d,]+\.00|[\d,]+\.00\s?₪/.test(text) && !/\$/.test(text) : /\$[\d,]+\.\d\d/.test(text) && !text.includes('₪'));
+              await cust.close();
+            }
+            R.done(c);
+          }
+          const ce = R.cell(`${tag}/no-page-errors`); R.check(ce, 'no page errors', errors.length === 0, errors); R.done(ce);
+        } catch (e) {
+          R.fail(tag, e);
+          const c = R.cell(`${tag}/flow-error`); R.check(c, 'flow completed', false, String(e.message).split('\n')[0]);
+          await page.screenshot({ path: `${out}/sqflow-fail-${lang}-${width}.png` }).catch(() => {});
         }
-        done(c);
+        await ctx.close();
       }
-
-      // 2. first simple quote
-      {
-        const c = cell(`${tag}/first-simple-quote`);
-        const name = `SQ Synthetic S ${STAMP} ${lang}${width}`;
-        created[lang].add(name);
-        await openNew(page, mobile);
-        await fillClient(page, name);
-        await page.getByRole('button', { name: /Add product or work|הוספת מוצר או עבודה/ }).first().click();
-        await wizardAdd(page, { description: isHe ? 'התקנה סינתטית' : 'Synthetic installation', method: 'fixed', amount: '191.16' });
-        const totalsText = (await page.locator('.pf-money-row').innerText()).replace(/\s+/g, ' ');
-        check(c, isHe ? 'Local totals are whole shekels .00' : 'International totals keep cents', isHe ? /₪[\d,]+\.00/.test(totalsText) && !/₪[\d,]+\.(?!00)\d\d/.test(totalsText) : /\$191\.16/.test(totalsText), totalsText);
-        check(c, 'finished quote: normal save label', !/unfinished|לא גמורה/.test(await page.getByTestId('sq-save').innerText()));
-        await save(page);
-        await search(page, name);
-        const { text } = await rowText(page, name);
-        check(c, 'listed as Draft', /Draft|טיוטה/.test(text) && !/Unfinished|לא גמורה/.test(text), text.slice(0, 140));
-        check(c, isHe ? 'list amount whole shekels .00' : 'list amount keeps cents', isHe ? /₪[\d,]+\.00/.test(text) : /\$[\d,]+\.\d\d/.test(text), text.slice(0, 140));
-        const r = await readQuoteByClient(sb, name);
-        done(c);
-        check(c, 'DB: draft, one item, stored total unrounded', r && r.quote.status === 'draft' && r.items.length === 1 && (isHe ? Number(r.quote.total) !== Math.round(Number(r.quote.total)) || true : true), JSON.stringify(r?.quote));
-      }
-
-      // 3. full professional quote (desktop): catalog + measured + room grouping + project name, save, reopen, resave, preview
-      if (!mobile) {
-        const c = cell(`${tag}/full-quote-catalog-measured-grouped-project`);
-        const name = `SQ Synthetic F ${STAMP} ${lang}`;
-        created[lang].add(name);
-        const project = `${isHe ? 'מגדל סינתטי' : 'Synthetic Tower'} ${STAMP}`;
-        const { data: services } = await sb.from('services').select('name').limit(1);
-        await openNew(page, mobile);
-        await fillClient(page, name);
-        await page.getByRole('button', { name: /Add product or work|הוספת מוצר או עבודה/ }).first().click();
-        if (services?.length) {
-          await wizardAdd(page, { fromCatalog: services[0].name, method: 'fixed', amount: '250' });
-          check(c, 'catalog item added', (await page.getByText(services[0].name).count()) > 0);
-        } else {
-          (c.notTested ||= []).push('catalog item (live): this persona has no catalog items - NOT_TESTED live; covered by unit tests only');
-          await wizardAdd(page, { description: isHe ? 'פריט סינתטי' : 'Synthetic item', method: 'fixed', amount: '250' });
-        }
-        await page.getByRole('button', { name: /Add product or work|הוספת מוצר או עבודה/ }).first().click();
-        await wizardAdd(page, { description: isHe ? 'חלון סינתטי' : 'Synthetic window', method: 'area', widthCm: 120, heightCm: 150, perM2: 100 });
-        check(c, 'measured item added', (await page.getByText(isHe ? 'חלון סינתטי' : 'Synthetic window').count()) > 0);
-        await page.getByRole('button', { name: /Group by rooms \/ areas \/ units|חלוקה לחדרים \/ אזורים \/ יחידות/ }).click();
-        await page.getByRole('button', { name: /Add the first unit|הוספת היחידה הראשונה/ }).click();
-        await page.locator('input[placeholder*="Apartment"], input[placeholder*="דירה"]').last().fill(isHe ? 'חדר סינתטי' : 'Synthetic Room');
-        await page.getByRole('button', { name: new RegExp(isHe ? 'הוסף מוצר או עבודה ל' : 'Add product or work to ') }).first().click();
-        await wizardAdd(page, { description: isHe ? 'עבודה בחדר' : 'Room work', method: 'fixed', amount: '100' });
-        await page.getByTestId('sq-more-details-toggle').click();
-        const projInput = page.getByText(/^(Project name|שם פרויקט)/).first().locator('xpath=following::input[1]');
-        await projInput.fill(project);
-        await save(page);
-        let r = await readQuoteByClient(sb, name);
-        check(c, 'DB: project_name persisted', r?.quote.project_name === project, r?.quote.project_name);
-        check(c, 'DB: draft status', r?.quote.status === 'draft');
-        check(c, 'DB: 3 items incl. measured + grouped', r && r.items.length === 3 && r.measurements.length >= 1 && r.sections.length === 1 && r.items.some((i) => i.section_id === r.sections[0].id), JSON.stringify({ items: r?.items.length, m: r?.measurements.length, s: r?.sections.length }));
-        // reopen / edit
-        await search(page, name);
-        const { row } = await rowText(page, name);
-        await row.getByRole('button', { name: /Show more details|הצג פרטים נוספים/ }).first().click(); // expands the row actions
-        await page.getByRole('button', { name: /^(Edit|ערוך)$/ }).first().click();
-        await page.getByTestId('sq-step-1').waitFor({ timeout: 15000 });
-        const shown = await page.getByText(/^(Project name|שם פרויקט)/).first().locator('xpath=following::input[1]').inputValue();
-        check(c, 'reopen: project name shown in the editor (details auto-open)', shown === project, shown);
-        check(c, 'reopen: grouped structure restored', (await page.getByText(isHe ? 'עבודה בחדר' : 'Room work').count()) > 0);
-        await page.getByText(/^(Project name|שם פרויקט)/).first().locator('xpath=following::input[1]').fill(`${project} B`);
-        await save(page);
-        r = await readQuoteByClient(sb, name);
-        check(c, 'edit + resave: project_name read-back', r?.quote.project_name === `${project} B`, r?.quote.project_name);
-        // public preview (anonymous customer context)
-        const anon = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-        const pub = await anon.newPage();
-        await pub.goto(`${base}/${isHe ? '' : 'en/'}public-quote/${r.quote.id}${isHe ? '' : '?lang=en'}`);
-        await pub.locator('.pq-card').waitFor({ timeout: 30000 });
-        await pub.waitForTimeout(1200);
-        const pubText = (await pub.locator('body').innerText()).replace(/\s+/g, ' ');
-        check(c, 'public preview shows the project name', pubText.includes(`${project} B`), pubText.slice(0, 200));
-        check(c, 'public preview offers signing (finished, not expired, anonymous customer)', /Client Signature to Approve|חתימת לקוח לאישור ההצעה/.test(pubText));
-        check(c, 'public preview has no unfinished banner', !/Unfinished draft|טיוטה לא גמורה/.test(pubText));
-        if (isHe) check(c, 'public preview money: whole shekels .00', /₪[\d,]+\.00/.test(pubText) && !/₪[\d,]+\.(?!00)\d\d/.test(pubText));
-        else check(c, 'public preview money: International keeps cents, no ₪', !pubText.includes('₪'));
-        await anon.close();
-        done(c);
-      }
-    } catch (e) {
-      if (current && !current.completed) check(current, 'cell completed (not interrupted)', false, String(e.message).split(String.fromCharCode(10))[0].slice(0, 160));
-      const c = cell(`${tag}/flow-error`);
-      check(c, 'flow completed', false, String(e.message).split('\n')[0].slice(0, 200));
-      await page.screenshot({ path: path.join(process.env.TEMP || '.', `sq-flow-fail-${lang}-${width}.png`) }).catch(() => {});
     }
-    await browser.close();
-  }
-  // cleanup: remove every quote + client this gate created (persona session, RLS-scoped)
-  for (const name of created[lang]) {
-    const { data: cl } = await sb.from('clients').select('id').eq('company_name', name);
-    for (const c of cl || []) {
-      const { data: qs } = await sb.from('quotes').select('id').eq('client_id', c.id);
-      for (const q of qs || []) await sb.from('quotes').delete().eq('id', q.id);
-      await sb.from('clients').delete().eq('id', c.id);
-    }
-  }
+  } finally { await browser.close(); }
+  return R.finish(out);
 }
-
-for (const c of results) c.status = c.checks.length && c.checks.every((x) => x.ok) && c.completed ? 'PASS' : 'FAIL';
-const failed = results.filter((c) => c.status !== 'PASS');
-const summary = { gate: 'SMART QUOTE CHILD-SIMPLE FLOW GATE', base, at: new Date().toISOString(), stamp: STAMP, cells: results.length, failed: failed.length, verdict: failed.length ? 'FAIL' : 'PASS', results };
-if (out) fs.writeFileSync(out, JSON.stringify(summary, null, 2));
-console.log(`SMART QUOTE CHILD-SIMPLE FLOW GATE: ${summary.verdict} (${results.length - failed.length}/${results.length} cells PASS)`);
-process.exit(failed.length ? 1 : 0);

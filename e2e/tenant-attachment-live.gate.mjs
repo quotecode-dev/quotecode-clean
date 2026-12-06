@@ -1,214 +1,188 @@
-// TENANT NEGATIVES + OWNER PUBLIC VIEW + ATTACHMENT LIFECYCLE + LIVE CATALOG MONEY (hosted TEST, synthetic personas only).
-//   IRON_SYNTHETIC_ALLOWLIST=<synthetic-personas.json> node e2e/tenant-attachment-live.gate.mjs <baseUrl> [outJson]
-// 1 tenant negatives (API, as persona EN against persona A's data): read / update / delete / child insert of A's quote, client and
-//   attachment rows are all refused (0 rows or error) - IRON-TENANT-001
-// 2 owner viewing its OWN public quote (browser, logged in) sees the owner view and no signing UI; an anonymous visitor sees signing
-//   - IRON-PUBLIC-001 / OD-9 UI
-// 3 attachment lifecycle (browser, PRO persona EN): upload on save -> row + object; open via a short-lived signed URL; remove -> save
-//   -> row gone; storage deletion of the object is REPORTED (on the current hosted TEST schema the owner DELETE policy is part of the
-//   unapplied migration 20260922000000, so the object may remain - that cell is BLOCKED_AUTHORIZATION, never PASS) - IRON-QUOTE-005/OD-2
-// 4 live Catalog screen money: HE/Local shows whole shekels .00 - IRON-ILS-001 catalog cell
-import { createRequire } from 'node:module';
+// TENANT NEGATIVES + OWNER VIEW + ATTACHMENT LIFECYCLE + CATALOG MONEY - LOCAL (rewritten 2026-12-06 for today's screens; the September
+// gate, which ran against the hosted TEST backend, is in e2e/archive-2026-09). The name is kept so every reference still finds it.
+// Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
+//   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\tenant-attachment-live.gate.mjs <out-dir>
+// Two new local accounts: HE (Local / ILS) and EN (International / USD). Each part runs for both, in both directions:
+//   1 tenant negatives (the API with the OTHER account's own session, through the local stack's real access rules): reading, updating,
+//     deleting the other's quote, reading its client, adding a row to its quote, running the structured save on it - all refused, the
+//     owner's quote unchanged - IRON-TENANT-001
+//   2 the public quote page: the owner (signed in) sees the owner view and no signing; a visitor with no account sees signing; a signed-in
+//     user of the OTHER account sees signing, not the owner view - IRON-PUBLIC-001 / OD-9
+//   3 attachments in the rows editor ("More quote details" -> "Files and images"): attach a small PDF -> save -> the database row (the
+//     storage path, never a permanent public link) and the stored object; Edit -> open the file -> a short-lived signed link for exactly
+//     this file; remove it -> update -> the row and the stored object are gone - IRON-QUOTE-005 / OD-2
+//   4 the catalog screen money: HE whole shekels .00, EN cents - IRON-ILS-001
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createClient } from '@supabase/supabase-js';
+import { chromium, T, STAMP, CUSTOMER_UA, sql, lit, newContext, signUp, signIn, openNewQuote, fillClient, addRow, saveQuote, toQuoteList, openDetailsPage,
+  openRowDetails, stubWindowOpen, shareWhatsApp, makeResults } from './lib/local.mjs';
 
-const base = process.argv[2] || 'http://localhost:5198';
-const out = process.argv[3];
-const require = createRequire(process.env.PW_ROOT || 'C:/tkrtool/package.json');
-const { chromium } = require('playwright');
-const here = path.dirname(fileURLToPath(import.meta.url));
-const { PERSONA_A, PERSONA_EN, SUPABASE_URL, SUPABASE_ANON_KEY } = await import(pathToFileURL(path.join(here, 'testPersonas.js')).href);
-const { createClient } = await import('@supabase/supabase-js');
-
-const results = [];
-const cell = (id) => { const c = { id, checks: [] }; results.push(c); return c; };
-const check = (c, name, ok, detail) => { c.checks.push({ name, ok: !!ok, detail }); if (!ok) console.log(`  FAIL ${c.id} :: ${name} ${detail ?? ''}`); };
-async function session(persona) {
-  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
-  const { data, error } = await sb.auth.signInWithPassword({ email: persona.email, password: persona.password });
+async function apiSession(api, anon, acct) {
+  const sb = createClient(api, anon, { auth: { persistSession: false } });
+  const { data, error } = await sb.auth.signInWithPassword({ email: acct.email, password: acct.password });
   if (error) throw error;
   return { sb, uid: data.user.id };
 }
-async function login(page, persona, lang) {
-  await page.goto(`${base}/dashboard?lang=${lang}`, { timeout: 90000 });
-  await page.getByPlaceholder('user@example.com').waitFor({ timeout: 45000 });
-  await page.getByPlaceholder('user@example.com').fill(persona.email);
-  await page.locator('input[name="user_password_field"]').fill(persona.password);
-  await page.getByRole('button', { name: /Sign In|התחבר/ }).click();
-  await page.getByRole('button', { name: /^(Quotes|הצעות מחיר)$/ }).first().waitFor({ timeout: 45000 });
-}
+const quoteIdOf = (uid, client) => sql(`select q.id from public.quotes q join public.clients c on c.id = q.client_id where q.user_id = ${lit(uid)} and c.company_name = ${lit(client)} order by q.created_at desc limit 1;`);
 
-const A = await session(PERSONA_A);
-const EN = await session(PERSONA_EN);
-const cleanup = [];
-const browser = await chromium.launch();
-try {
-  // fixture owned by A
-  const { data: cl } = await A.sb.from('clients').insert([{ company_name: 'Tenant Negative Synthetic', email: '', user_id: A.uid, client_type: 'business' }]).select();
-  const { data: num } = await A.sb.rpc('allocate_quote_number', { p_user_id: A.uid });
-  const { data: q } = await A.sb.from('quotes').insert([{ user_id: A.uid, client_id: cl[0].id, quote_number: typeof num === 'number' ? num : undefined, status: 'sent', valid_until: '2099-12-13', currency: 'ILS', client_type: 'business', tax_rate: 0.18, subtotal: 100, total: 118, discount: 0 }]).select();
-  await A.sb.rpc('save_quote_structured', { p_quote_id: q[0].id, p_financial: null, p_sections: [], p_items: [{ client_key: 'k0', id: null, section_client_key: null, description: 'Synthetic', quantity: 1, unit_price: 100, total_price: 100, sort_order: 0, measurements: [] }], p_removed_section_ids: [], p_removed_item_ids: [] });
-  cleanup.push(async () => { await A.sb.from('quotes').delete().eq('id', q[0].id); await A.sb.from('clients').delete().eq('id', cl[0].id); });
-
-  // 1. tenant negatives (EN acting on A's rows)
-  {
-    const c = cell('tenant/negatives-api');
-    const r1 = await EN.sb.from('quotes').select('id').eq('id', q[0].id);
-    check(c, 'cannot read another tenant\'s quote', !r1.error && (r1.data || []).length === 0, JSON.stringify(r1.error || r1.data));
-    const r2 = await EN.sb.from('clients').select('id').eq('id', cl[0].id);
-    check(c, 'cannot read another tenant\'s client', !r2.error && (r2.data || []).length === 0);
-    const r3 = await EN.sb.from('quotes').update({ notes: 'hijack' }).eq('id', q[0].id).select();
-    check(c, 'cannot update another tenant\'s quote', (r3.data || []).length === 0);
-    const r4 = await EN.sb.from('quotes').delete().eq('id', q[0].id).select();
-    check(c, 'cannot delete another tenant\'s quote', (r4.data || []).length === 0);
-    const r5 = await EN.sb.from('quote_items').insert([{ quote_id: q[0].id, description: 'x', quantity: 1, unit_price: 1, total_price: 1 }]);
-    check(c, 'cannot insert items into another tenant\'s quote', !!r5.error, JSON.stringify(r5.error?.message || 'no error'));
-    const r6 = await EN.sb.rpc('save_quote_structured', { p_quote_id: q[0].id, p_financial: null, p_sections: [], p_items: [], p_removed_section_ids: [], p_removed_item_ids: [] });
-    check(c, 'cannot run the structured save on another tenant\'s quote', !!r6.error, r6.error?.message);
-    const still = await A.sb.from('quotes').select('notes').eq('id', q[0].id);
-    check(c, 'owner row unchanged after the attempts', still.data?.[0] && still.data[0].notes !== 'hijack');
-  }
-
-  // 2. owner vs anonymous on the public page (browser)
-  {
-    const c = cell('public/owner-view-hides-signing-and-anonymous-signs');
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-    const page = await ctx.newPage();
-    await login(page, PERSONA_A, 'he');
-    await page.goto(`${base}/public-quote/${q[0].id}`, { timeout: 90000 });
-    await page.locator('.pq-card').waitFor({ timeout: 45000 });
-    await page.waitForTimeout(1500);
-    const ownerText = await page.locator('body').innerText();
-    check(c, 'issuer (owner) sees the owner view and no signing UI', /תצוגת מנהל/.test(ownerText) && !/חתימת לקוח לאישור ההצעה/.test(ownerText));
-    await ctx.close();
-    const anon = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-    const ap = await anon.newPage();
-    await ap.goto(`${base}/public-quote/${q[0].id}`, { timeout: 90000 });
-    await ap.locator('.pq-card').waitFor({ timeout: 45000 });
-    await ap.waitForTimeout(1200);
-    check(c, 'anonymous customer sees the signing UI', /חתימת לקוח לאישור ההצעה/.test(await ap.locator('body').innerText()));
-    await anon.close();
-    const other = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-    const op = await other.newPage();
-    await login(op, PERSONA_EN, 'en');
-    await op.goto(`${base}/public-quote/${q[0].id}`, { timeout: 90000 });
-    await op.locator('.pq-card').waitFor({ timeout: 45000 });
-    await op.waitForTimeout(1500);
-    const otherText = await op.locator('body').innerText();
-    check(c, 'OD-9 UI: an authenticated user of ANOTHER tenant sees the signing UI (not the owner view)', /חתימת לקוח לאישור ההצעה/.test(otherText) && !/תצוגת מנהל/.test(otherText));
-    await other.close();
-  }
-
-  // 3. attachment lifecycle (browser, PRO persona EN)
-  {
-    const c = cell('attachment/lifecycle-browser');
-    const name = `Attach Synthetic ${Date.now().toString(36)}`;
-    const tmp = path.join(os.tmpdir(), 'synthetic-plan.pdf');
-    fs.writeFileSync(tmp, '%PDF-1.4\n% synthetic attachment for the TEKANGO lifecycle gate\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-    const page = await ctx.newPage();
-    const consoleErrors = [];
-    await ctx.addInitScript(() => { window.__errs = []; window.addEventListener('unhandledrejection', (e) => window.__errs.push(String(e.reason && (e.reason.stack || e.reason.message) || e.reason))); window.addEventListener('error', (e) => window.__errs.push(String(e.message))); const o = window.open; window.open = function (...a) { const w = o.apply(window, a); window.__opened = w; window.__openedAt = Date.now(); window.__openStack = new Error('open').stack; return w; }; });
-    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text().slice(0, 200)); });
-    await login(page, PERSONA_EN, 'en');
-    await page.getByRole('button', { name: /^New Quote$/ }).first().click();
-    await page.getByTestId('sq-step-1').waitFor({ timeout: 15000 });
-    await page.locator('input[list="existing-clients-list"]').fill(name);
-    await page.locator('select').filter({ has: page.locator('option[value="business"]') }).first().selectOption('business');
-    await page.getByText(/^Tax ID/).first().locator('xpath=following::input[1]').fill('515151515').catch(() => {});
-    await page.getByRole('button', { name: /Add product or work/ }).first().click();
-    const w = page.locator('[role="dialog"]').last();
-    await w.waitFor(); await page.waitForTimeout(300);
-    const manual = w.getByText(/Not in the catalog\? Add a product/); if (await manual.count()) await manual.first().click();
-    await page.locator('#wiz-description').waitFor(); await page.waitForTimeout(250);
-    await page.locator('#wiz-description').fill('Synthetic attached work');
-    await w.getByRole('button', { name: /^Next$/ }).click(); await page.waitForTimeout(250);
-    if (!(await w.getByText(/^One total price$/).first().isVisible().catch(() => false))) await w.getByText(/^More options$/).first().click();
-    await w.getByText(/^One total price$/).first().click();
-    await w.getByRole('button', { name: /^Next$/ }).click(); await page.waitForTimeout(250);
-    await page.locator('#wiz-fixed-amount').fill('100');
-    await w.getByRole('button', { name: /^Next$/ }).click(); await page.waitForTimeout(250);
-    await w.getByRole('button', { name: /^Add to quote$/ }).click();
-    await page.waitForTimeout(500);
-    await page.getByTestId('sq-more-details-toggle').click();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /Attach file/i }).first().click()]);
-    await chooser.setFiles(tmp);
-    await page.getByTestId('sq-save').click();
-    await page.getByTestId('sq-step-1').waitFor({ state: 'detached', timeout: 30000 });
-    const { data: cls } = await EN.sb.from('clients').select('id').eq('company_name', name);
-    const { data: qs } = await EN.sb.from('quotes').select('id').in('client_id', (cls || []).map((x) => x.id));
-    const qid = qs?.[0]?.id;
-    cleanup.push(async () => { if (qid) await EN.sb.from('quotes').delete().eq('id', qid); for (const x of cls || []) await EN.sb.from('clients').delete().eq('id', x.id); });
-    const { data: atts } = await EN.sb.from('quote_attachments').select('id, storage_path, file_url').eq('quote_id', qid);
-    check(c, 'save uploaded the file and wrote its metadata row', atts?.length === 1 && /^[0-9a-f-]{36}\/[0-9a-f-]{36}_\d+\.pdf$/.test(atts[0].storage_path), JSON.stringify(atts));
-    check(c, 'metadata stores the storage path, not a permanent public URL (OD-2)', atts?.[0] && !/^https?:/.test(atts[0].file_url), atts?.[0]?.file_url);
-    const path0 = atts?.[0]?.storage_path;
-    const listed = await EN.sb.storage.from('quote-files').list(path0 ? path0.split('/')[0] : '', { search: path0 ? path0.split('/')[1] : '' });
-    check(c, 'storage object exists', (listed.data || []).length === 1, JSON.stringify(listed.error || listed.data?.length));
-    // reopen, open via signed URL, remove, save
-    await page.getByPlaceholder(/Search client or quote #/).first().fill(name);
-    await page.waitForTimeout(1200);
-    const row = page.locator('tr').filter({ hasText: name }).first();
-    await row.getByRole('button', { name: /Show more details/ }).click();
-    await page.getByRole('button', { name: /^Edit$/ }).first().click();
-    await page.getByTestId('sq-step-1').waitFor({ timeout: 15000 });
-    // The tab opens synchronously (about:blank) and is then pointed at the minted signed URL. Headless Chromium DOWNLOADS a PDF
-    // response instead of rendering it, so the tab URL itself may stay about:blank - observe the navigation request instead.
-    const signedRequests = [];
-    ctx.on('request', (r) => { if (/\/storage\/v1\/object\/sign\/quote-files\/.+token=/.test(r.url())) signedRequests.push(r.url()); });
-    const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 15000 }), page.getByRole('button', { name: /synthetic-plan\.pdf/ }).first().click()]);
-    for (let t = 0; t < 60 && !signedRequests.length && !/\/object\/sign\//.test(popup.url()); t += 1) await page.waitForTimeout(250); // up to 15 s
-    const opened = signedRequests[0] || popup.url();
-    check(c, 'open navigates the new tab to a short-lived signed URL (token, expires in 60 s)', /\/object\/sign\/quote-files\/.+token=/.test(opened), opened.slice(0, 120));
-    check(c, 'the signed URL targets exactly this attachment path', path0 && opened.includes(encodeURI(path0.split('/')[1])), path0);
-    if (!/\/object\/sign\//.test(popup.url())) {
-      c.debugAfterOpen = {
-        popupUrl: popup.url(),
-        popupClosed: popup.isClosed(),
-        pageAlert: (await page.locator('body').innerText()).match(/.{0,80}(cannot be opened|לא ניתן לפתוח).{0,40}/)?.[0] || null,
-        consoleErrors: consoleErrors.slice(-8),
-      };
+export async function run({ base, api, anon, out }) {
+  const R = makeResults('TENANT / OWNER VIEW / ATTACHMENT / CATALOG GATE (local)');
+  const browser = await chromium.launch();
+  const pdf = path.join(os.tmpdir(), `synthetic-plan-${STAMP}.pdf`);
+  fs.writeFileSync(pdf, '%PDF-1.4\n% synthetic attachment for the TEKANGO lifecycle gate\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  const acc = { he: { lang: 'he' }, en: { lang: 'en' } };
+  try {
+    // ---- the accounts: each saves one quote, shares it (the customer link) and adds one catalog service
+    for (const a of Object.values(acc)) {
+      const he = a.lang === 'he';
+      const ctx = await newContext(browser, { width: 1280, height: 1000 }); await stubWindowOpen(ctx);
+      const page = await ctx.newPage();
+      Object.assign(a, await signUp(page, { base, lang: a.lang, tag: 'tenant' }));
+      a.client = `Tenant ${STAMP} ${a.lang}`;
+      await openNewQuote(page, he);
+      await fillClient(page, { name: a.client, type: 'business' });
+      await addRow(page, { name: T(he, 'עבודה', 'Work'), method: 'fixed', price: '100' });
+      await saveQuote(page, he);
+      await toQuoteList(page);
+      a.link = await shareWhatsApp(page, he, base, a.client);
+      a.qid = quoteIdOf(a.uid, a.client);
+      a.clientId = sql(`select id from public.clients where user_id = ${lit(a.uid)} and company_name = ${lit(a.client)};`);
+      const r = await page.evaluate(async ({ uid, he }) => {
+        const { supabase } = await import('/src/shared/supabase.js');
+        const { error } = await supabase.from('services').insert([{ user_id: uid, name: he ? 'שירות לדוגמה' : 'Sample service', price: 191.16 }]);
+        return error ? error.message : 'ok';
+      }, { uid: a.uid, he });
+      if (r !== 'ok') throw new Error(`catalog seed: ${r}`);
+      a.api = await apiSession(api, anon, a);
+      await ctx.close();
     }
-    await popup.close().catch(() => {});
-    // the file row is [name button][remove (X) button]
-    await page.locator('a, button, span').filter({ hasText: /synthetic-plan\.pdf/ }).first().locator('xpath=following::button[1]').click();
-    await page.getByTestId('sq-save').click();
-    await page.getByTestId('sq-step-1').waitFor({ state: 'detached', timeout: 30000 });
-    const { data: attsAfter } = await EN.sb.from('quote_attachments').select('id').eq('quote_id', qid);
-    check(c, 'removed persisted attachment: metadata row deleted after a successful save', (attsAfter || []).length === 0, JSON.stringify(attsAfter));
-    const after = await EN.sb.storage.from('quote-files').list(path0.split('/')[0], { search: path0.split('/')[1] });
-    const objectGone = (after.data || []).length === 0;
-    c.storageDeletionOnHostedTest = objectGone ? 'DELETED' : 'REMAINS (owner DELETE policy not on hosted TEST - part of unapplied migration 20260922000000; the app reported cleanup pending)';
-    if (!objectGone) cleanup.push(async () => {}); // nothing to do: cannot delete without the policy (proves the gap)
-    await ctx.close();
-    results.push({ id: 'attachment/storage-object-deletion-hosted-test', status: objectGone ? 'PASS' : 'BLOCKED_AUTHORIZATION', checks: objectGone ? [{ name: 'object deleted after row removal', ok: true }] : [], note: c.storageDeletionOnHostedTest });
-  }
 
-  // 4. live Catalog screen money (HE/Local)
-  {
-    const c = cell('ils-money/catalog-services-live');
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-    const page = await ctx.newPage();
-    await login(page, PERSONA_A, 'he');
-    await page.getByRole('button', { name: /^קטלוג$/ }).first().click();
-    await page.waitForTimeout(1500);
-    const text = (await page.locator('.dash-main-content').innerText()).replace(/\s+/g, ' ');
-    const amounts = text.match(/₪[\d,]+\.\d\d/g) || [];
-    check(c, 'catalog prices render as whole shekels .00', amounts.length > 0 && amounts.every((a) => a.endsWith('.00')), amounts.slice(0, 8).join(' '));
-    await ctx.close();
-  }
-} catch (e) {
-  results.push({ id: 'flow-error', checks: [{ name: 'gate completed', ok: false, detail: String(e.message).split(String.fromCharCode(10))[0].slice(0, 200) }] });
-} finally {
-  for (const f of cleanup.reverse()) { try { await f(); } catch { /* best effort */ } }
-  await browser.close();
+    // ---- 1 tenant negatives, both directions
+    for (const [actorKey, ownerKey] of [['en', 'he'], ['he', 'en']]) {
+      const X = acc[actorKey]; const Y = acc[ownerKey];
+      const c = R.cell(`tenant/${actorKey}-on-${ownerKey}-data`);
+      try {
+        const r1 = await X.api.sb.from('quotes').select('id').eq('id', Y.qid);
+        R.check(c, 'cannot read the other account\'s quote', !r1.error && (r1.data || []).length === 0, r1.error || r1.data);
+        const r2 = await X.api.sb.from('clients').select('id').eq('id', Y.clientId);
+        R.check(c, 'cannot read the other account\'s client', !r2.error && (r2.data || []).length === 0, r2.error || r2.data);
+        const r3 = await X.api.sb.from('quotes').update({ notes: 'hijack' }).eq('id', Y.qid).select();
+        R.check(c, 'cannot update the other account\'s quote', (r3.data || []).length === 0, r3.error || r3.data);
+        const r4 = await X.api.sb.from('quotes').delete().eq('id', Y.qid).select();
+        R.check(c, 'cannot delete the other account\'s quote', (r4.data || []).length === 0, r4.error || r4.data);
+        const r5 = await X.api.sb.from('quote_items').insert([{ quote_id: Y.qid, description: 'x', quantity: 1, unit_price: 1, total_price: 1 }]);
+        R.check(c, 'cannot add a row to the other account\'s quote', !!r5.error, r5.error?.message || 'no error');
+        const r6 = await X.api.sb.rpc('save_quote_structured', { p_quote_id: Y.qid, p_financial: null, p_sections: [], p_items: [], p_removed_section_ids: [], p_removed_item_ids: [] });
+        R.check(c, 'cannot run the structured save on the other account\'s quote', !!r6.error, r6.error?.message || 'no error');
+        const still = sql(`select coalesce(notes, '') || '|' || (select count(*) from public.quote_items where quote_id = ${lit(Y.qid)}) from public.quotes where id = ${lit(Y.qid)};`);
+        R.check(c, 'the owner\'s quote is unchanged (still there, not "hijack", one row)', still === '|1', still);
+        R.done(c);
+      } catch (e) { R.fail(c.id, e); }
+    }
+
+    // ---- 2 the public page: owner / visitor / the other account
+    for (const a of Object.values(acc)) {
+      const he = a.lang === 'he'; const other = acc[he ? 'en' : 'he'];
+      const c = R.cell(`public/${a.lang}-owner-view-and-signing`);
+      const signRe = he ? /חתימת לקוח לאישור ההצעה/ : /Client Signature to Approve This Quote/;
+      const ownerRe = he ? /תצוגת מנהל/ : /Admin View/;
+      const pageText = async (p) => { await p.goto(a.link, { waitUntil: 'domcontentloaded' }); await p.locator('.pq-card').first().waitFor({ timeout: 45000 }); await p.waitForTimeout(1500); return p.locator('body').innerText(); };
+      try {
+        R.check(c, 'the customer link exists', !!a.link, a.link);
+        let ctx = await newContext(browser, { width: 1280, height: 1000, userAgent: CUSTOMER_UA }); let p = await ctx.newPage();
+        await signIn(p, { base, lang: a.lang, ...a });
+        let t = await pageText(p);
+        R.check(c, 'the owner (signed in) sees the owner view and no signing', ownerRe.test(t) && !signRe.test(t), t.slice(0, 160));
+        await p.screenshot({ path: `${out}/public-owner-${a.lang}.png` }).catch(() => {});
+        await ctx.close();
+        ctx = await newContext(browser, { width: 1280, height: 1000, userAgent: CUSTOMER_UA }); p = await ctx.newPage();
+        t = await pageText(p);
+        R.check(c, 'a visitor with no account sees signing', signRe.test(t) && !ownerRe.test(t));
+        await ctx.close();
+        ctx = await newContext(browser, { width: 1280, height: 1000, userAgent: CUSTOMER_UA }); p = await ctx.newPage();
+        await signIn(p, { base, lang: other.lang, ...other });
+        t = await pageText(p);
+        R.check(c, 'OD-9: a signed-in user of the OTHER account sees signing, not the owner view', signRe.test(t) && !ownerRe.test(t));
+        await ctx.close();
+        R.done(c);
+      } catch (e) { R.fail(c.id, e); }
+    }
+
+    // ---- 3 attachments: attach -> save -> open -> remove -> update
+    for (const a of Object.values(acc)) {
+      const he = a.lang === 'he';
+      const c = R.cell(`attachment/${a.lang}-lifecycle`);
+      const ctx = await newContext(browser, { width: 1280, height: 1000 });
+      const page = await ctx.newPage();
+      try {
+        await signIn(page, { base, lang: a.lang, ...a });
+        const name = `Attach ${STAMP} ${a.lang}`;
+        await openNewQuote(page, he);
+        await fillClient(page, { name, type: 'private' });
+        await addRow(page, { name: T(he, 'עבודה עם קובץ', 'Work with a file'), method: 'fixed', price: '100' });
+        await openDetailsPage(page, 'files');
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), page.getByRole('button', { name: T(he, /צירוף קובץ ללקוח/, /Attach file for client/) }).click()]);
+        await chooser.setFiles(pdf);
+        await page.locator('[data-testid="sq-details-save"]').click();
+        await page.waitForTimeout(500);
+        await saveQuote(page, he);
+        const qid = quoteIdOf(a.uid, name);
+        const att = (sql(`select storage_path || '|' || coalesce(file_url, '') from public.quote_attachments where quote_id = ${lit(qid)};`) || '').split('\n').filter(Boolean);
+        const [path0, url0] = (att[0] || '|').split('|');
+        R.check(c, 'save uploaded the file and wrote its row', att.length === 1 && /^[0-9a-f-]{36}\/[0-9a-f-]{36}_\d+\.pdf$/.test(path0), att);
+        R.check(c, 'the row keeps the storage path, never a permanent public link (OD-2)', att.length === 1 && !/^https?:/.test(url0), url0);
+        const obj = () => sql(`select count(*) from storage.objects where bucket_id = 'quote-files' and name = ${lit(path0)};`);
+        R.check(c, 'the stored object exists', obj() === '1', obj());
+        // Edit -> open the file -> a signed link for exactly this file
+        await toQuoteList(page);
+        await openRowDetails(page, he, name);
+        await page.getByRole('button', { name: T(he, /^עריכה$/, /^Edit$/) }).first().click();
+        await page.locator('[data-testid="qt-editor"]').waitFor({ timeout: 30000 });
+        await openDetailsPage(page, 'files');
+        const signed = [];
+        ctx.on('request', (r) => { if (/\/storage\/v1\/object\/sign\/quote-files\/.+token=/.test(r.url())) signed.push(r.url()); });
+        const fileName = path.basename(pdf);
+        const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 15000 }), page.getByRole('button', { name: fileName }).first().click()]);
+        for (let k = 0; k < 60 && !signed.length && !/\/object\/sign\//.test(popup.url()); k += 1) await page.waitForTimeout(250);
+        const opened = signed[0] || popup.url();
+        R.check(c, 'open goes to a short-lived signed link (token)', /\/object\/sign\/quote-files\/.+token=/.test(opened), opened.slice(0, 140));
+        R.check(c, 'the signed link is for exactly this file', !!path0 && opened.includes(path0.split('/')[1]), path0);
+        await popup.close().catch(() => {});
+        await page.getByRole('button', { name: T(he, `הסרת הקובץ ${fileName}`, `Remove attachment ${fileName}`) }).click();
+        await page.locator('[data-testid="sq-details-save"]').click();
+        await page.waitForTimeout(500);
+        await saveQuote(page, he);
+        await page.waitForTimeout(1500);
+        const left = sql(`select count(*) from public.quote_attachments where quote_id = ${lit(qid)};`);
+        R.check(c, 'after remove + update: the row is gone', left === '0', left);
+        R.check(c, 'after remove + update: the stored object is gone', obj() === '0', obj());
+        R.done(c);
+      } catch (e) { R.fail(c.id, e); await page.screenshot({ path: `${out}/attach-fail-${a.lang}.png` }).catch(() => {}); }
+      await ctx.close();
+    }
+
+    // ---- 4 the catalog screen money
+    for (const a of Object.values(acc)) {
+      const he = a.lang === 'he';
+      const c = R.cell(`catalog-money/${a.lang}`);
+      const ctx = await newContext(browser, { width: 1280, height: 1000 });
+      const page = await ctx.newPage();
+      try {
+        await signIn(page, { base, lang: a.lang, ...a });
+        await page.getByText(T(he, 'קטלוג', 'Catalog'), { exact: true }).locator('visible=true').first().click();
+        await page.waitForTimeout(2000);
+        const text = (await page.locator('.dash-main-content').innerText()).replace(/\s+/g, ' ');
+        const amounts = text.match(he ? /₪[\d,]+\.\d\d/g : /\$[\d,]+\.\d\d/g) || [];
+        R.check(c, he ? 'catalog prices in whole shekels .00' : 'catalog prices keep cents ($191.16)', he ? amounts.length > 0 && amounts.every((x) => x.endsWith('.00')) : amounts.includes('$191.16'), amounts.slice(0, 8));
+        await page.screenshot({ path: `${out}/catalog-${a.lang}.png` }).catch(() => {});
+        R.done(c);
+      } catch (e) { R.fail(c.id, e); }
+      await ctx.close();
+    }
+  } catch (e) {
+    const c = R.cell('flow'); R.check(c, 'gate completed', false, String(e.message).split('\n')[0]);
+  } finally { await browser.close(); fs.rmSync(pdf, { force: true }); }
+  return R.finish(out);
 }
-for (const c of results) if (!c.status) c.status = c.checks.length && c.checks.every((x) => x.ok) ? 'PASS' : 'FAIL';
-const failed = results.filter((c) => c.status === 'FAIL');
-const summary = { gate: 'TENANT / OWNER-VIEW / ATTACHMENT / CATALOG LIVE GATE', base, at: new Date().toISOString(), failed: failed.length, verdict: failed.length ? 'FAIL' : (results.some((c) => c.status.startsWith('BLOCKED')) ? 'PARTIAL' : 'PASS'), results };
-if (out) fs.writeFileSync(out, JSON.stringify(summary, null, 2));
-for (const c of results) console.log(`${c.status.padEnd(22)} ${c.id}`);
-console.log(`TENANT / OWNER-VIEW / ATTACHMENT / CATALOG LIVE GATE: ${summary.verdict}`);
-process.exit(failed.length ? 1 : 0);
