@@ -508,6 +508,13 @@ select { text-overflow: ellipsis; }
 .pf-ai-help-btn:active { transform: translateY(1px); }
 .pf-ai-help-btn:focus-visible { outline: 3px solid #102444; outline-offset: 2px; }
 .pf-ai-help-btn-label { overflow: hidden; text-overflow: ellipsis; }
+/* Owner console 2026-12-06 (findings 1-2 plan, "א"): the in-window entry with the long label (alert, file error, upgrade, draft conflict)
+   shows the short label at 400px or less - Hebrew and English alike - so no word is cut; a press still opens the chat at once */
+.pf-ai-help-btn--long .pf-ai-label-short { display: none; }
+@media (max-width: 400px) {
+  .pf-ai-help-btn--long .pf-ai-label-long { display: none; }
+  .pf-ai-help-btn--long .pf-ai-label-short { display: inline; }
+}
 
 /* AI MODAL HEADER (TEKANGO_AI_ARCHITECTURE.md §51.16): ONE header row [title] [AI action] [Close] for every modal/wizard carrying the
    in-workflow AI entry. Desktop: 1fr auto 1fr grid = the AI action at the exact horizontal centre of the header. Mobile (<= 600px): the

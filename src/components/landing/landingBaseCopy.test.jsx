@@ -159,7 +159,8 @@ describe('L14 - base FAQ answers are verbatim; the reference style questions sta
       'כן. המחירים כוללים מע״מ, ולא יתווסף אליהם מע״מ.',
       'כן. אפשר להפיק הצעות ולנהל את העסק מהמחשב, מהטאבלט או מהטלפון.',
       'כן. הנתונים שמורים בענן ומוצפנים, גם בזמן ההעברה וגם באחסון. רק אתם יכולים לגשת לנתונים של החשבון שלכם.',
-      'כן. אפשר לייצא בכל רגע את היסטוריית הצעות המחיר ואת דוחות ההוצאות לקובצי CSV שמתאימים לאקסל ולתוכנות הנהלת חשבונות.',
+      // Owner console 2026-12-06 (findings 1-2 plan): the expenses export is Excel since xlsx1206 - the export answer says so
+      'כן. אפשר לייצא בכל רגע את היסטוריית הצעות המחיר לקובץ CSV שנפתח באקסל, ואת דוחות ההוצאות לקובץ אקסל.',
     ]) expect(he).toContain(s);
     expect(he).not.toContain('פלטפורמת SaaS');
     expect(he).not.toContain('כל מה ששאלת');
@@ -168,7 +169,7 @@ describe('L14 - base FAQ answers are verbatim; the reference style questions sta
   it('EN base answers', () => {
     for (const s of [
       'Yes, TEKANGO is built as a fully responsive modern SaaS platform, allowing you to generate quotes and manage your business from any computer, tablet, or smartphone.',
-      'Yes, you can easily export all your business quotes and expense reports into CSV format compatible with Excel and accounting software.',
+      'Yes. You can export your quote history to a CSV file that opens in Excel, and your expense reports to an Excel file.', // Owner console 2026-12-06 (findings 1-2 plan)
       'Your data is stored on cloud infrastructure built on Supabase/PostgreSQL, which includes encryption in transit (TLS) and at rest as part of the standard cloud infrastructure. Access to your data is restricted to your own account.',
     ]) expect(en).toContain(s);
     expect(en).not.toContain('fully responsive SaaS platform, so you can');

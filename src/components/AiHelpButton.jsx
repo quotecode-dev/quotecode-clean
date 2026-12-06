@@ -17,7 +17,6 @@ function openAiHelp(context = null) {
 export default function AiHelpButton({ isHebrew = false, long = false, header = false, link = false, style = null, testId = 'ai-help-in-context', context = null }) {
   const longLabel = isHebrew ? 'צריכים עזרה? שאלו את העוזר החכם' : 'Need help? Ask the smart assistant';
   const shortLabel = isHebrew ? 'שאלו את ה-AI' : 'Ask AI'; // 2026-11-14 (Owner "א"): as short as the English - the window title stays on one line
-  const label = long ? longLabel : shortLabel;
   const accessible = isHebrew ? 'פתיחת הצ׳אט עם העוזר החכם לעזרה במסך הזה' : 'Ask AI - open the AI Chat about this screen';
   // link variant (Owner 2026-11-22, the simplify sketch item 10 - AiModalHeader aiHelp="link", the AI smart quote and quote-from-file windows
   // only): the same ONE assistant as a plain text link with the long label - no pill, no icon; the accessible name is the visible text
@@ -42,6 +41,21 @@ export default function AiHelpButton({ isHebrew = false, long = false, header = 
       </button>
     );
   }
+  // long variant (the alert, file-error, upgrade and draft-conflict windows) - Owner console 2026-12-06, typed: "מאשר תוכנית תיקון ממצאים 1-2
+  // (התווית "שאלו את ה-AI" בארבעת החלונות - אפשרות __ ללחיצה, ותשובת הייצוא בדף הבית), כולל הפעלת דוקר וסגירתו, ושחרור עד הלייב ומראה בטסט"
+  // + "א" (a press opens the chat at once, as before): the long label where it fits, the short one at 400px or less (CSS .pf-ai-help-btn--long),
+  // Hebrew and English alike - the long label was cut by an ellipsis at 320 (HE) and 320-390 (EN)
+  if (long) {
+    return (
+      // PRODUCT_TRUTH_CAPABILITY: ai_chat
+      <button type="button" className="pf-ai-help-btn pf-ai-help-btn--long" data-testid={testId} aria-label={accessible} title={accessible} dir={isHebrew ? 'rtl' : 'ltr'}
+        onClick={(e) => { e.stopPropagation(); openAiHelp(); }} style={style || undefined}>
+        <AiChatIcon size={16} rtl={isHebrew} />
+        <span className="pf-ai-help-btn-label pf-ai-label-long">{longLabel}</span>
+        <span className="pf-ai-help-btn-label pf-ai-label-short">{shortLabel}</span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -54,7 +68,7 @@ export default function AiHelpButton({ isHebrew = false, long = false, header = 
       style={style || undefined}
     >
       <AiChatIcon size={16} rtl={isHebrew} />
-      <span className="pf-ai-help-btn-label">{label}</span>
+      <span className="pf-ai-help-btn-label">{shortLabel}</span>
     </button>
   );
 }
