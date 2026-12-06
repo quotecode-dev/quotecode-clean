@@ -148,8 +148,8 @@
     "markers": 0
   },
   "src/components/AiHelpButton.jsx": {
-    "interactive": 4,
-    "markers": 2
+    "interactive": 5,
+    "markers": 3
   },
   "src/components/AiModalHeader.jsx": {
     "interactive": 1,

@@ -21,6 +21,22 @@ describe('AiHelpButton', () => {
     expect(btn.getAttribute('aria-label')).toMatch(isHebrew ? /פתיחת הצ׳אט עם העוזר החכם/ : /Ask AI.*AI Chat/);
     expect(btn.getAttribute('dir')).toBe(isHebrew ? 'rtl' : 'ltr');
   });
+  // Owner console 2026-12-06 (findings 1-2 plan + "א"): the long variant carries both labels; the CSS shows the short one at 400px or less
+  // (the long label was cut by an ellipsis at 320 HE / 320-390 EN); a press still opens the chat at once
+  it.each([[true, 'צריכים עזרה? שאלו את העוזר החכם', 'שאלו את ה-AI'], [false, 'Need help? Ask the smart assistant', 'Ask AI']])('long variant (isHebrew=%s): the long and the short label, the CSS picks by width', (isHebrew, longText, shortText) => {
+    const spy = vi.fn(); window.addEventListener('open-proflow-ai-chat', spy);
+    render(<AiHelpButton isHebrew={isHebrew} long testId={`l-${isHebrew}`} />);
+    const btn = screen.getByTestId(`l-${isHebrew}`);
+    expect(btn.className).toContain('pf-ai-help-btn--long');
+    expect(btn.querySelector('.pf-ai-label-long').textContent).toBe(longText);
+    expect(btn.querySelector('.pf-ai-label-short').textContent).toBe(shortText);
+    fireEvent.click(btn);
+    window.removeEventListener('open-proflow-ai-chat', spy);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const css = read('src/index.css');
+    expect(css).toMatch(/\.pf-ai-help-btn--long \.pf-ai-label-short \{ display: none; \}/);
+    expect(css).toMatch(/@media \(max-width: 400px\) \{\s*\.pf-ai-help-btn--long \.pf-ai-label-long \{ display: none; \}\s*\.pf-ai-help-btn--long \.pf-ai-label-short \{ display: inline; \}\s*\}/);
+  });
   it('opens the ONE assistant through the shared event (no second chat instance)', () => {
     const spy = vi.fn(); window.addEventListener('open-proflow-ai-chat', spy);
     render(<AiHelpButton testId="y" />); fireEvent.click(screen.getByTestId('y'));

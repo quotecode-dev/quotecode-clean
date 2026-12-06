@@ -7,6 +7,7 @@
 //   plans      the plans window - the help sits in the window's header row (AiModalHeader): the long label when the header is wider than
 //              480 px, the short one at 480 or less (Owner 14/11); on a phone the title may wrap (Owner 02/11), never cut
 //   alert      the blocked-action window: "Email" for a client with no email address -> "the client has no valid email" (nothing is sent)
+//              (alert + fileError: the long label above 400 px, the short one at 400 or less, never cut - Owner 2026-12-06, findings 1-2)
 //   fileError  a lifetime account attaches a 3.5 MB file -> "File Upload Error" (refused in the browser, never uploaded)
 //   editor     the add-item wizard of September is replaced by the rows editor (since 08/11): its way into the assistant is the header
 //              "AI Chat" button; a typed, not yet added row is still in the entry form after the assistant is closed
@@ -114,7 +115,10 @@ async function cell(R, page, { surface, lang, width, acct, base }) {
         else { R.check(c, 'phone: the smaller title font (<= 14.1 px)', !hg.title || hg.title.fontPx <= 14.1, hg.title?.fontPx); R.check(c, 'phone: the smaller help font (< 13.6 px)', hg.aiFontPx < 13.6, hg.aiFontPx); }
       }
     } else {
-      R.check(c, `the label "${LONG[lang]}"`, g.text === LONG[lang], g.text);
+      // Owner console 2026-12-06 (findings 1-2 plan + "א"): the in-window long label shows the short one at 400px or less (it was cut)
+      const want = width <= 400 ? SHORT[lang] : LONG[lang];
+      R.check(c, `the label "${want}" (${width <= 400 ? 'short at 400 px or less' : 'long'})`, g.text === want, g.text);
+      R.check(c, 'the label is whole (no ellipsis)', !g.cut, g.text);
     }
     R.check(c, 'the assistant icon is drawn', g.icon);
     R.check(c, 'an accessible name', /AI|העוזר החכם/.test(g.aria), g.aria);
