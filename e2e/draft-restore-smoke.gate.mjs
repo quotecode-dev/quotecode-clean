@@ -1,123 +1,139 @@
-// DURABLE DRAFT CORE-RESTORE SMOKE on the SMART-QUOTE layout (IRON-QUOTE-004 subset; the 4x28 matrix is a separate cell).
-//   IRON_SYNTHETIC_ALLOWLIST=<synthetic-personas.json> node e2e/draft-restore-smoke.gate.mjs <baseUrl> [outJson]
-// Run against the Owner test URL (plain-http LAN origin, like the Owner's phone). Per market (HE persona A, EN persona EN) and
-// viewport (1440 desktop, 390 mobile-EMULATED - not a physical device):
-//   R1 an unsaved NEW quote (client + project + one item) survives a hard reload: recovered notice + values restored
-//   R2 a successful save discards the draft: a reload afterwards shows no recovery and an empty editor on "New"
-//   R3 an unsaved EDIT of the saved quote survives a hard reload
-// Created data is removed at the end through the persona's own session.
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+// DURABLE DRAFT RESTORE SMOKE - LOCAL (rewritten 2026-12-06 for today's rows editor; the September gate is in e2e-archive/2026-09).
+// Owner console 2026-12-06, typed: "מאשר תוכנית כתיבה מחדש של שבעת תסריטי ה-e2e כבדיקה מקומית, כולל הפעלת דוקר וסגירתו בסוף ושער נפרד".
+//   node C:\tekango-ops\journey-stack\journey-runner.mjs <checkout> <checkout>\e2e\draft-restore-smoke.gate.mjs <out-dir>
+// The same three steps as the September smoke, on today's screens. Since 11/11 (Owner, finding 9 option ב) a recovered draft no longer
+// opens the editor by itself: after a reload the quote list shows ONE row "There is an unsaved draft - Continue editing / Delete" and the
+// editor opens on the click. Per market (HE / Local / RTL, EN / International / LTR - each a new local account) and width (390, 1280):
+//   R1 an unsaved NEW quote (client + one row + project name) survives a hard reload: the waiting row, then the client, the row and the
+//      project are back with the "recovered" notice; nothing was written to the database
+//   R2 a successful save discards the draft: after a reload there is no waiting row and "New" opens an empty client card
+//   R3 (1280) an unsaved EDIT of the saved quote survives a hard reload; the database still holds the saved project name
+import { chromium, T, STAMP, sql, lit, newContext, signUp, signIn, openNewQuote, fillClient, addRow, saveQuote, toQuoteList, openDetailsPage,
+  openRowDetails, makeResults } from './lib/local.mjs';
 
-const base = process.argv[2] || 'http://192.168.1.189:5186';
-const out = process.argv[3];
-const require = createRequire(process.env.PW_ROOT || 'C:/tkrtool/package.json');
-const { chromium } = require('playwright');
-const here = path.dirname(fileURLToPath(import.meta.url));
-const { PERSONA_A, PERSONA_EN, SUPABASE_URL, SUPABASE_ANON_KEY } = await import(pathToFileURL(path.join(here, 'testPersonas.js')).href);
-const { createClient } = await import('@supabase/supabase-js');
+const quoteOf = (uid, client) => {
+  const row = sql(`select q.status, coalesce(q.project_name, ''), (select count(*) from public.quote_items i where i.quote_id = q.id)
+    from public.quotes q join public.clients c on c.id = q.client_id where q.user_id = ${lit(uid)} and c.company_name = ${lit(client)} order by q.created_at desc limit 1;`);
+  if (!row) return null;
+  const [status, project, items] = row.split('|');
+  return { status, project, items: +items };
+};
+const dashboard = async (page, base, lang) => {
+  await page.goto(`${base}/dashboard?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+};
+// the restore is decided once the quotes are loaded - give it time, then read the waiting row
+const waitingRow = async (page) => {
+  const row = page.locator('[data-testid="pending-draft-row"]');
+  return row.waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+};
+const setProject = async (page, value) => {
+  await openDetailsPage(page, 'project');
+  await page.fill('#sq-project', value);
+  await page.locator('[data-testid="sq-details-save"]').click();
+  await page.locator('[data-testid="sq-details-page"]').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+};
+const readProject = async (page) => {
+  await openDetailsPage(page, 'project');
+  const v = await page.inputValue('#sq-project');
+  await page.locator('[data-testid="sq-details-close"]').click().catch(() => {});
+  return v;
+};
 
-const results = [];
-const STAMP = Date.now().toString(36).toUpperCase();
-async function login(page, persona, lang) {
-  await page.goto(`${base}/dashboard?lang=${lang}`, { timeout: 120000, waitUntil: 'domcontentloaded' });
-  await page.getByPlaceholder('user@example.com').waitFor({ timeout: 60000 });
-  await page.getByPlaceholder('user@example.com').fill(persona.email);
-  await page.locator('input[name="user_password_field"]').fill(persona.password);
-  await page.getByRole('button', { name: /Sign In|התחבר/ }).click();
-  await page.getByRole('button', { name: /^(Quotes|הצעות מחיר)$/ }).first().waitFor({ timeout: 60000 });
-}
-async function openNew(page, mobile) {
-  if (mobile) await page.locator('.mobile-bottom-nav').getByRole('button', { name: /^(New|חדש)$/ }).click();
-  else await page.getByRole('button', { name: /^(New Quote|הצעת מחיר חדשה)$/ }).first().click();
-  await page.getByTestId('sq-step-1').waitFor({ timeout: 20000 });
-}
-const projectInput = (page) => page.getByText(/^(Project name|שם פרויקט)/).first().locator('xpath=following::input[1]');
-async function addItem(page, desc) {
-  await page.getByRole('button', { name: /Add product or work|הוספת מוצר או עבודה/ }).first().click();
-  const w = page.locator('[role="dialog"]').last(); await w.waitFor(); await page.waitForTimeout(300);
-  const manual = w.getByText(/Not in the catalog\? Add a product|לא מצאתם בקטלוג\? הוסיפו מוצר/); if (await manual.count()) await manual.first().click();
-  await page.locator('#wiz-description').waitFor(); await page.waitForTimeout(250); await page.locator('#wiz-description').fill(desc);
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click(); await page.waitForTimeout(250);
-  if (!(await w.getByText(/^(One total price|מחיר כולל)$/).first().isVisible().catch(() => false))) await w.getByText(/^(More options|אפשרויות נוספות)$/).first().click();
-  await w.getByText(/^(One total price|מחיר כולל)$/).first().click();
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click(); await page.waitForTimeout(250);
-  await page.locator('#wiz-fixed-amount').fill('191.16');
-  await w.getByRole('button', { name: /^(Next|הבא)$/ }).click(); await page.waitForTimeout(250);
-  await w.getByRole('button', { name: /^(Add to quote|הוספה להצעה)$/ }).click(); await page.waitForTimeout(500);
-}
-const recoveredNotice = (page) => page.getByText(/Recovered an unsaved draft|שוחזרה טיוטה|טיוטה שלא נשמרה/).first();
+export async function run({ base, out }) {
+  const R = makeResults('DURABLE DRAFT RESTORE SMOKE (local)');
+  const browser = await chromium.launch();
+  try {
+    for (const lang of ['he', 'en']) {
+      const he = lang === 'he';
+      const market = he ? 'HE/Local/RTL' : 'EN/International/LTR';
+      let account = null;
+      for (const width of [390, 1280]) {
+        const mobile = width < 700;
+        const ctx = await newContext(browser, { width, height: mobile ? 860 : 1000, mobile });
+        const page = await ctx.newPage();
+        const errors = []; page.on('pageerror', (e) => errors.push(String(e.message || e).slice(0, 160)));
+        const tag = `${market}/${width}`;
+        const client = `Draft ${STAMP} ${lang}${width}`;
+        const project = `${T(he, 'פרויקט טיוטה', 'Draft project')} ${STAMP}`;
+        const rowName = T(he, 'פריט טיוטה', 'Draft item');
+        try {
+          if (!account) account = await signUp(page, { base, lang, tag: 'draft' });
+          else await signIn(page, { base, lang, ...account });
 
-for (const [lang, persona] of [['he', PERSONA_A], ['en', PERSONA_EN]]) {
-  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
-  await sb.auth.signInWithPassword({ email: persona.email, password: persona.password });
-  for (const [vp, w, h] of [['desktop', 1440, 900], ['mobile-emulated', 390, 844]]) {
-    const mobile = vp !== 'desktop';
-    const tag = `${lang.toUpperCase()}/${vp}`;
-    const client = `Draft Smoke ${STAMP} ${lang}${w}`;
-    const project = `${lang === 'he' ? 'פרויקט טיוטה' : 'Draft project'} ${STAMP}`;
-    const desc = lang === 'he' ? 'פריט טיוטה סינתטי' : 'Synthetic draft item';
-    const browser = await chromium.launch();
-    const page = await (await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile })).newPage();
-    const rec = (id, ok, detail = '') => { results.push({ id: `${tag}/${id}`, status: ok ? 'PASS' : 'FAIL', detail: String(detail).slice(0, 200) }); console.log(ok ? 'PASS' : 'FAIL', tag, id, detail ? `| ${String(detail).slice(0, 120)}` : ''); };
-    try {
-      await login(page, persona, lang);
-      // R1
-      await openNew(page, mobile);
-      await page.locator('input[list="existing-clients-list"]').fill(client);
-      await page.locator('select').filter({ has: page.locator('option[value="business"]') }).first().selectOption('business');
-      await page.getByText(/^(ח\.פ \/ עוסק \/ ת\.ז|Tax ID.*)$/).first().locator('xpath=following::input[1]').fill('515151515').catch(() => {});
-      await addItem(page, desc);
-      await page.getByTestId('sq-more-details-toggle').click();
-      await projectInput(page).fill(project);
-      await page.waitForTimeout(1200); // > 350 ms debounce
-      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-      await page.getByTestId('sq-step-1').waitFor({ timeout: 60000 });
-      await page.waitForTimeout(1500);
-      const r1 = { notice: await recoveredNotice(page).isVisible().catch(() => false), client: await page.locator('input[list="existing-clients-list"]').inputValue(), project: await projectInput(page).inputValue().catch(() => ''), item: (await page.getByText(desc).count()) > 0 };
-      rec('R1-hard-reload-restores-unsaved-new-quote', r1.client === client && r1.project === project && r1.item, JSON.stringify(r1));
-      // R2
-      await page.getByTestId('sq-save').click();
-      await page.getByTestId('sq-step-1').waitFor({ state: 'detached', timeout: 45000 });
-      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-      await page.getByRole('button', { name: /^(Quotes|הצעות מחיר)$/ }).first().waitFor({ timeout: 60000 });
-      await page.waitForTimeout(1500);
-      const editorAfterReload = await page.getByTestId('sq-step-1').count();
-      await openNew(page, mobile);
-      const fresh = await page.locator('input[list="existing-clients-list"]').inputValue();
-      rec('R2-successful-save-discards-the-draft', editorAfterReload === 0 && fresh === '', JSON.stringify({ editorAfterReload, freshClient: fresh }));
-      await page.getByRole('button', { name: /Cancel & Return|ביטול וחזרה לרשימה/ }).first().click().catch(() => {});
-      page.once('dialog', (d) => d.accept());
-      await page.waitForTimeout(800);
-      // R3 (edit draft)
-      const { data: cl } = await sb.from('clients').select('id').eq('company_name', client);
-      const { data: qs } = await sb.from('quotes').select('id').in('client_id', (cl || []).map((x) => x.id));
-      if (!mobile) {
-        await page.getByPlaceholder(/Search client or quote #|חיפוש שם לקוח או מס׳ הצעה/).first().fill(client);
-        await page.waitForTimeout(1200);
-        await page.locator('tr').filter({ hasText: client }).first().getByRole('button', { name: /Show more details|הצג פרטים נוספים/ }).click();
-        await page.getByRole('button', { name: /^(Edit|ערוך)$/ }).first().click();
-        await page.getByTestId('sq-step-1').waitFor({ timeout: 20000 });
-        await projectInput(page).fill(`${project} EDIT`);
-        await page.waitForTimeout(1200);
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-        await page.getByTestId('sq-step-1').waitFor({ timeout: 60000 });
-        await page.waitForTimeout(1500);
-        const edited = await projectInput(page).inputValue().catch(() => '');
-        rec('R3-hard-reload-restores-unsaved-edit', edited === `${project} EDIT`, edited);
-        const { data: dbq } = await sb.from('quotes').select('project_name').eq('id', qs?.[0]?.id);
-        rec('R3b-unsaved-edit-not-written-to-the-database', dbq?.[0]?.project_name === project, dbq?.[0]?.project_name);
+          // R1 an unsaved new quote survives a hard reload
+          {
+            const c = R.cell(`${tag}/R1-reload-restores-unsaved-new-quote`);
+            await openNewQuote(page, he);
+            await fillClient(page, { name: client, type: 'private' });
+            await addRow(page, { name: rowName, method: 'fixed', price: '191.16' });
+            await setProject(page, project);
+            await page.waitForTimeout(1500); // the draft is written after a short pause (350 ms)
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+            R.check(c, 'the list shows the waiting row "There is an unsaved draft"', await waitingRow(page));
+            R.check(c, 'DB: nothing was saved', quoteOf(account.uid, client) === null);
+            await page.locator('[data-testid="pending-draft-continue"]').click();
+            await page.locator('[data-testid="qt-editor"]').waitFor({ timeout: 30000 });
+            R.check(c, 'the "recovered an unsaved draft" notice', await page.locator('[data-testid="draft-recovered-banner"]').isVisible().catch(() => false));
+            const main = (await page.locator('.dash-main-content').innerText()).replace(/\s+/g, ' ');
+            R.check(c, 'the client is back', main.includes(client), main.slice(0, 160));
+            R.check(c, 'the row is back', (await page.locator('[data-testid="qt-editor"]').innerText()).includes(rowName));
+            const p = await readProject(page);
+            R.check(c, 'the project name is back', p === project, p);
+            R.done(c);
+          }
+
+          // R2 a successful save discards the draft
+          {
+            const c = R.cell(`${tag}/R2-save-discards-the-draft`);
+            await saveQuote(page, he);
+            const q = quoteOf(account.uid, client);
+            R.check(c, 'DB: saved with the row and the project', q && q.items === 1 && q.project === project, q);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+            await page.locator('[data-status-key]:visible').first().waitFor({ timeout: 30000 });
+            await page.waitForTimeout(2500);
+            R.check(c, 'no waiting row after the reload', (await page.locator('[data-testid="pending-draft-row"]').count()) === 0);
+            R.check(c, 'the editor did not open by itself', (await page.locator('[data-testid="qt-editor"]:visible, #sq-client-name:visible').count()) === 0);
+            await openNewQuote(page, he);
+            const fresh = await page.inputValue('#sq-client-name');
+            R.check(c, '"New" opens an empty client card', fresh === '', fresh);
+            R.done(c);
+          }
+
+          // R3 an unsaved edit of the saved quote survives a hard reload
+          if (!mobile) {
+            const c = R.cell(`${tag}/R3-reload-restores-unsaved-edit`);
+            await dashboard(page, base, lang);
+            await page.locator('[data-status-key]:visible').first().waitFor({ timeout: 30000 });
+            await openRowDetails(page, he, client);
+            await page.getByRole('button', { name: T(he, /^עריכה$/, /^Edit$/) }).first().click();
+            await page.locator('[data-testid="qt-editor"]').waitFor({ timeout: 30000 });
+            await setProject(page, `${project} EDIT`);
+            await page.waitForTimeout(1500);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.locator('.dash-app-shell').waitFor({ timeout: 60000 });
+            R.check(c, 'the list shows the waiting row', await waitingRow(page));
+            const q = quoteOf(account.uid, client);
+            R.check(c, 'DB: the unsaved edit was not written', q?.project === project, q?.project);
+            await page.locator('[data-testid="pending-draft-continue"]').click();
+            await page.locator('[data-testid="qt-editor"]').waitFor({ timeout: 30000 });
+            R.check(c, 'the "recovered" notice', await page.locator('[data-testid="draft-recovered-banner"]').isVisible().catch(() => false));
+            const p = await readProject(page);
+            R.check(c, 'the edited project name is back', p === `${project} EDIT`, p);
+            R.check(c, 'the row is still there', (await page.locator('[data-testid="qt-editor"]').innerText()).includes(rowName));
+            R.done(c);
+          }
+          const ce = R.cell(`${tag}/no-page-errors`); R.check(ce, 'no page errors', errors.length === 0, errors); R.done(ce);
+        } catch (e) {
+          R.fail(tag, e);
+          const c = R.cell(`${tag}/flow-error`); R.check(c, 'flow completed', false, String(e.message).split('\n')[0]);
+          await page.screenshot({ path: `${out}/draft-fail-${lang}-${width}.png` }).catch(() => {});
+        }
+        await ctx.close();
       }
-      for (const q of qs || []) await sb.from('quotes').delete().eq('id', q.id);
-      for (const c of cl || []) await sb.from('clients').delete().eq('id', c.id);
-    } catch (e) { rec('flow-completed', false, String(e.message).split(String.fromCharCode(10))[0]); }
-    await browser.close();
-  }
+    }
+  } finally { await browser.close(); }
+  return R.finish(out);
 }
-const failed = results.filter((r) => r.status !== 'PASS');
-const summary = { gate: 'DURABLE DRAFT CORE-RESTORE SMOKE', base, at: new Date().toISOString(), cells: results.length, failed: failed.length, verdict: failed.length ? 'FAIL' : 'PASS', note: 'subset of the 4x28 matrix; mobile is EMULATED, not a physical device (OD-F2 remains an Owner test)', results };
-if (out) fs.writeFileSync(out, JSON.stringify(summary, null, 2));
-console.log(`DURABLE DRAFT CORE-RESTORE SMOKE: ${summary.verdict} (${results.length - failed.length}/${results.length})`);
-process.exit(failed.length ? 1 : 0);
