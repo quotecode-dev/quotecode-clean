@@ -10,6 +10,7 @@ import ProFlowLogo from '../components/ProFlowLogo';
 import AccessibilityModal from '../components/AccessibilityModal';
 import AIChatWidget from '../AIChatWidget';
 import { AI_NAVIGATE_EVENT } from '../utils/safeNavigation';
+import { csvRow } from '../utils/csvCell';
 import { OPEN_REMINDERS_SETTINGS_EVENT } from '../utils/reminders';
 import { BELL_SUBJECT_EVENT, firstFreeSignatureQuoteId } from '../utils/bellSubject';
 import { markQuoteSentAfterShare } from '../utils/quoteSentMark';
@@ -2603,8 +2604,27 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
     }
   }
 
-  // Owner console 2026-12-06 (typed: "מאשר שחרור ממצא 4 ... כולל שינוי ב-L-23 ו-L-26 ..."): the CSV export (exportToCSV) is gone - the
-  // expenses, the last list it served, go to Excel (handleExportExpenses). Its SEC-FE-04 guard now checks the Excel path (src/utils/csvCell.test.js).
+  const exportToCSV = (dataArray, filename) => {
+    if (!dataArray || dataArray.length === 0) {
+      setAlertModalMsg(isHebrew ? 'אין נתונים לייצוא.' : 'No data to export.');
+      return;
+    }
+    const keys = Object.keys(dataArray[0]);
+    const csvContent = [
+      keys.join(','),
+      // Codex SEC-FE-04 (Owner 2026-10-30): standard CSV quoting + formula-safe text; numbers stay numbers (utils/csvCell.js)
+      ...dataArray.map(row => csvRow(keys.map(key => row[key] ?? '')))
+    ].join('\n');
+
+    const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const handleExportQuotes = async () => {
     if (!filteredQuotes || filteredQuotes.length === 0) {
@@ -2735,22 +2755,16 @@ export default function Dashboard({ bundleIsHebrew } = {}) {
     });
   };
 
-  // Owner console 2026-12-05 (5/12 round finding 4 "א", typed: "... כפתור "ייצוא לאקסל" בהוצאות ..."): the expenses to Excel like the clients
-  // and the catalog - the business name, "דוח הוצאות" / "Expenses Report", the export date, the columns in the account's language, the
-  // account's date order, amounts with the currency, כן / לא; the technical ID column is gone. The market decides, as in the other exports.
-  const handleExportExpenses = async () => {
-    const rows = Array.isArray(filteredExpensesForReport) ? filteredExpensesForReport : [];
-    if (!rows.length) { setAlertModalMsg(isHebrew ? 'אין נתונים לייצוא.' : 'No data to export.'); return; }
-    const local = Boolean(isLocalIsraeliBusiness);
-    await downloadListXlsx({
-      ...exportHeader('דוח הוצאות', 'Expenses Report'),
-      fileName: 'expenses_report.xlsx', sheetName: local ? 'הוצאות' : 'Expenses',
-      headers: local ? ['תיאור', 'קטגוריה', 'סכום', 'תאריך', 'חוזרת'] : ['Description', 'Category', 'Amount', 'Date', 'Recurring'],
-      widths: [32, 22, 16, 14, 10],
-      rows: rows.map((e) => [typeof e.description === 'string' ? e.description : '', expenseCategoryLabel(e.category, local),
-        e.amount == null || e.amount === '' ? '' : `${sym}${formatMoneyDisplay(Number(e.amount))}`,
-        e.expense_date ? formatShortDate(e.expense_date, local ? 'Local' : 'International') : '', e.is_recurring ? (local ? 'כן' : 'Yes') : (local ? 'לא' : 'No')]),
-    });
+  const handleExportExpenses = () => {
+    const exportData = filteredExpensesForReport.map(e => ({
+      ID: e.id,
+      Description: e.description,
+      Category: expenseCategoryLabel(e.category, isHebrew),
+      Amount: e.amount,
+      Date: e.expense_date,
+      Recurring: e.is_recurring ? 'Yes' : 'No'
+    }));
+    exportToCSV(exportData, 'expenses_report.csv');
   };
 
   const handleAuth = async (e) => {

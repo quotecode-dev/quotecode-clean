@@ -16,7 +16,7 @@ export const PRODUCT_HOW_TO = Object.freeze([
       steps: [
         "במסך \"לקוחות\" לוחצים \"ייצוא לאקסל\" (ליד החיפוש). יורד קובץ אקסל עם הלקוחות שמוצגים: שם, סוג, מייל, טלפון, ח״פ, כתובת, הערות ותאריך יצירה.",
         "במסך הקטלוג לוחצים \"ייצוא לאקסל\" (ליד \"הוספת פריט\"). יורד קובץ עם שם הפריט, המחיר, איך מחשבים ותיאור.",
-        "הצעות מייצאים באייקון ההורדה ליד הכותרת \"הצעות מחיר\" (\"ייצוא לאקסל (CSV)\"), והוצאות ב\"ייצוא לאקסל\" במסך \"פיננסים\".",
+        "הצעות מייצאים באייקון ההורדה ליד הכותרת \"הצעות מחיר\" (\"ייצוא לאקסל (CSV)\"), והוצאות ב\"ייצוא CSV\" במסך \"פיננסים\".",
       ],
     },
     en: {
@@ -24,14 +24,14 @@ export const PRODUCT_HOW_TO = Object.freeze([
       steps: [
         "In \"Clients\" click \"Export to Excel\" (beside the search). An Excel file with the clients shown downloads: name, type, email, phone, tax ID, address, notes and created date.",
         "In the catalog click \"Export to Excel\" (beside \"Add Item\"). The file has the item name, the price, how it is priced and the description.",
-        "Quotes are exported with the download icon beside the \"Quotes\" title (\"Export CSV\"), and expenses with \"Export to Excel\" in \"Finances\".",
+        "Quotes are exported with the download icon beside the \"Quotes\" title (\"Export CSV\"), and expenses with \"Export CSV\" in \"Finances\".",
       ],
     },
     evidence: [
       { file: "src/components/ClientsTab.jsx", labels: ["ייצוא לאקסל","Export to Excel"] },
       { file: "src/components/ServicesCatalog.jsx", labels: ["ייצוא לאקסל","הוספת פריט","Export to Excel","Add Item"] },
       { file: "src/components/QuotesTab.jsx", labels: ["ייצוא לאקסל (CSV)","Export CSV"] },
-      { file: "src/components/FinancesTab.jsx", labels: ["ייצוא לאקסל","פיננסים","Export to Excel","Finances"] },
+      { file: "src/components/FinancesTab.jsx", labels: ["ייצוא CSV","פיננסים","Export CSV","Finances"] },
       { file: "src/pages/Dashboard.jsx", labels: ["לקוחות","Clients"] },
     ],
   },
@@ -214,7 +214,7 @@ export const PRODUCT_HOW_TO = Object.freeze([
       steps: [
         "\"סך הכנסות\" סופר רק הצעות שאושרו או ששולמו, לפי תאריך היצירה של ההצעה בתקופה שנבחרה, בנפרד לכל מטבע.",
         "\"רווח נקי\" מראה \"לא ניתן לחשב: ההכנסות בכמה מטבעות\" כשיש הכנסה במטבע שאינו מטבע החשבון: ההוצאות במטבע החשבון ואין המרה.",
-        "\"ייצוא לאקסל\" במסך הזה מוריד רק את ההוצאות של התקופה.",
+        "\"ייצוא CSV\" במסך הזה מוריד רק את ההוצאות של התקופה.",
       ],
     },
     en: {
@@ -222,12 +222,12 @@ export const PRODUCT_HOW_TO = Object.freeze([
       steps: [
         "\"TOTAL REVENUE\" counts only approved or paid quotes, by the quote creation date in the selected period, one total per currency.",
         "\"NET PROFIT\" shows \"Not computable: revenue is in several currencies\" when there is revenue in a currency other than the account currency: expenses are in the account currency and nothing is converted.",
-        "\"Export to Excel\" on this screen downloads only the expenses of the period.",
+        "\"Export CSV\" on this screen downloads only the expenses of the period.",
       ],
     },
     evidence: [
       { file: "src/pages/Dashboard.jsx", labels: ["סך הכנסות","רווח נקי","TOTAL REVENUE","NET PROFIT"] },
-      { file: "src/components/FinancesTab.jsx", labels: ["לא ניתן לחשב: ההכנסות בכמה מטבעות","ייצוא לאקסל","Not computable: revenue is in several currencies","Export to Excel"] },
+      { file: "src/components/FinancesTab.jsx", labels: ["לא ניתן לחשב: ההכנסות בכמה מטבעות","ייצוא CSV","Not computable: revenue is in several currencies","Export CSV"] },
     ],
   },
   {

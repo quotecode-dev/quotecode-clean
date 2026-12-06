@@ -222,7 +222,7 @@ export default function FinancesTab({
       </div>
 
       <div className="pf-m-surface" style={{ background: NEON.bgCard, padding: '16px', borderRadius: '10px', border: `1px solid ${NEON.border}`, marginBottom: '16px' }}>
-          {/* חוק ברזל (§I4): "הוסף הוצאה"/"Add Expense" סגול-ראשי; הייצוא (לאקסל מ-05/12)
+          {/* חוק ברזל (§I4): "הוסף הוצאה"/"Add Expense" סגול-ראשי; ייצוא-CSV
               נשאר משני-ניטרלי ולא שולט בשורה. */}
           <div className="fin-exp-titlebar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: '800', margin: 0, ...neonGlowTextStyle }}>{t.expensesManagement}</h2>
@@ -233,7 +233,7 @@ export default function FinancesTab({
                 style={{ background: NEON.bgCardAlt, color: NEON.textSecondary, border: `1px solid ${NEON.borderStrong}`, padding: '7px 12px', borderRadius: RADIUS.sm, cursor: 'pointer', fontWeight: '600', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
               >
                 <Download size={13} strokeWidth={2.5} />
-                {isHebrew ? 'ייצוא לאקסל' : 'Export to Excel'}
+                {isHebrew ? 'ייצוא CSV' : 'Export CSV'}
               </button>
               {/* PRODUCT_TRUTH_CAPABILITY: expenses */}
               <button

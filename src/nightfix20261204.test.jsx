@@ -31,14 +31,12 @@ describe('1. the expense category in the account language', () => {
     expect(normalizeExpenseCategory('Cloud / Infrastructure')).toBe('Hosting / Cloud');
     expect(normalizeExpenseCategory('Rent')).toBe(null);
   });
-  it('the default is the first list value; the table, the edit window and the Excel export use the helper', () => {
+  it('the default is the first list value; the table, the edit window and the CSV use the helper', () => {
     expect(DEFAULT_EXPENSE_CATEGORY).toBe('Hosting / Cloud');
     const dash = read('src/pages/Dashboard.jsx');
     expect(dash).toContain('const [expenseCategory, setExpenseCategory] = useState(DEFAULT_EXPENSE_CATEGORY);');
     expect(dash).not.toContain("'Cloud / Infrastructure'");
-    // 2026-12-06 (Owner: "מאשר שחרור ממצא 4 ..."): the expenses go to Excel; the category is written by the same helper in the account's
-    // language (the market decides, as in the clients and catalog exports)
-    expect(dash).toContain('rows: rows.map((e) => [typeof e.description === \'string\' ? e.description : \'\', expenseCategoryLabel(e.category, local),');
+    expect(dash).toContain('Category: expenseCategoryLabel(e.category, isHebrew),');
     expect(read('src/components/FinancesTab.jsx')).toContain('{expenseCategoryLabel(exp.category, isHebrew)}</td>');
     expect(read('src/components/EditExpenseModal.jsx')).toContain('setCategory(normalizeExpenseCategory(expense.category) || expense.category || DEFAULT_EXPENSE_CATEGORY);');
   });
