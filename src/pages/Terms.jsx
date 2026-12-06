@@ -104,7 +104,7 @@ export default function Terms({ isHebrew }) {
       {
         id: 'availability',
         title: '9. זמינות, השעיה וסיום',
-        content: 'השירות עשוי להיות מושפע מתחזוקה, מתקלות ומספקים חיצוניים, ואין התחייבות לזמינות רציפה. השעיה בשל הפרה או סיכון תיעשה בהיקף הנדרש ובהודעה ככל שניתן. ניתן לייצא כיום את היסטוריית ההצעות ודוחות ההוצאות לקובצי CSV. אין בתנאים אלה התחייבות לשמירה לצמיתות או למחיקה מיידית מכל מערכת גיבוי.',
+        content: 'השירות עשוי להיות מושפע מתחזוקה, מתקלות ומספקים חיצוניים, ואין התחייבות לזמינות רציפה. השעיה בשל הפרה או סיכון תיעשה בהיקף הנדרש ובהודעה ככל שניתן. ניתן לייצא כיום את היסטוריית ההצעות לקובץ CSV שנפתח באקסל, ואת דוחות ההוצאות לקובץ אקסל. אין בתנאים אלה התחייבות לשמירה לצמיתות או למחיקה מיידית מכל מערכת גיבוי.',
       },
       {
         id: 'liability',
@@ -195,7 +195,7 @@ export default function Terms({ isHebrew }) {
       {
         id: 'availability',
         title: '9. Availability, Suspension and Termination',
-        content: 'The Service may be affected by maintenance, faults and external providers, and continuous availability is not promised. A suspension because of a breach or a risk is limited to what is needed and is notified where possible. You can export your quote history and expense reports to CSV files today. These terms do not promise permanent retention or immediate deletion from every backup system.',
+        content: 'The Service may be affected by maintenance, faults and external providers, and continuous availability is not promised. A suspension because of a breach or a risk is limited to what is needed and is notified where possible. Today you can export your quote history to a CSV file that opens in Excel, and your expense reports to an Excel file. These terms do not promise permanent retention or immediate deletion from every backup system.',
       },
       {
         id: 'liability',
