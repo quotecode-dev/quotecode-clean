@@ -200,9 +200,9 @@ export const PRODUCT_TRUTH_REGISTRY = Object.freeze([
     'Exporting the quote list to a CSV file.',
     { surfaces: ['quote_history_screen'], canonicalSources: ['src/components/QuotesTab.jsx'] }),
 
-  capability('expense_csv', 'ייצוא הוצאות ל-CSV', 'Expense CSV export',
-    'ייצוא רשימת ההוצאות לקובץ CSV.',
-    'Exporting the expense list to a CSV file.',
+  capability('expense_csv', 'ייצוא הוצאות לאקסל', 'Expense Excel export',
+    'ייצוא רשימת ההוצאות לקובץ אקסל.',
+    'Exporting the expense list to an Excel file.',
     { surfaces: ['finances_screen'], canonicalSources: ['src/components/FinancesTab.jsx'] }),
 
   capability('editor_calculator', 'מחשבון בעורך ההצעה', 'In-editor calculator',

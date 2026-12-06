@@ -30,7 +30,7 @@ export const CAPABILITY_ANCHORS = {
   finance_views: [{ file: 'src/components/FinancesTab.jsx', anchor: 'export default function FinancesTab' }],
   expenses: [{ file: 'src/components/FinancesTab.jsx', anchor: 'addExpenseBtn' }],
   quote_csv: [{ file: 'src/components/QuotesTab.jsx', anchor: 'Export CSV' }],
-  expense_csv: [{ file: 'src/components/FinancesTab.jsx', anchor: 'ייצוא CSV' }],
+  expense_csv: [{ file: 'src/components/FinancesTab.jsx', anchor: 'ייצוא לאקסל' }],
   editor_calculator: [{ file: 'src/components/DraggableCalculator.jsx', anchor: 'inputDigit' }],
   editor_currency_converter: [{ file: 'src/components/DraggableCalculator.jsx', anchor: 'fromCurr' }],
   public_currency_converter: [
